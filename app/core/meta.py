@@ -165,6 +165,40 @@ def title_from_filename(stem: str, game: str = "", default_title: str = "") -> s
     return (name[:1].upper() + name[1:])[:100]
 
 
+# шкода й засвіт з імені файлу від програми нарізки: «rec_battle_01_dmg_3837_assist_1200»
+STAT_RE = re.compile(r"(?i)(?:^|[_\s])(dmg|assist)[_\s](\d{2,6})(?=$|[_\s.])")
+
+
+def battle_stat(stem: str) -> tuple[str, int] | None:
+    """Більша з величин «шкода» / «засвіт» з імені файлу: ('dmg', 3837) або None."""
+    found = [(m.group(1).lower(), int(m.group(2))) for m in STAT_RE.finditer(stem or "")]
+    found = [f for f in found if f[1] > 0]
+    return max(found, key=lambda f: f[1]) if found else None
+
+
+def stat_text(stat: tuple[str, int], lang: str = "uk") -> str:
+    """('dmg', 3837) → «3 837 шкоди» / «3,837 damage»."""
+    kind, value = stat
+    if lang == "en":
+        return f"{value:,} " + ("damage" if kind == "dmg" else "spotting damage")
+    return f"{value:,}".replace(",", " ") + (" шкоди" if kind == "dmg" else " засвіту")
+
+
+def title_lang(cfg: dict) -> str:
+    return "en" if str((cfg.get("ai") or {}).get("language") or "uk").lower().startswith("en") else "uk"
+
+
+def ensure_stat(title: str, stat: tuple[str, int] | None, lang: str = "uk") -> str:
+    """Назва обов'язково з кількістю шкоди/засвіту: якщо числа в назві немає — «3 837 шкоди — назва»."""
+    if not stat:
+        return title
+    plain = re.sub(r"[\s,.\u00a0\u202f']", "", title or "")
+    if str(stat[1]) in plain:
+        return title
+    head = stat_text(stat, lang)
+    return f"{head} — {title}"[:100] if (title or "").strip() else head
+
+
 def game_hashtags(cfg: dict, game: str) -> list[str]:
     table = (cfg.get("auto_meta") or {}).get("hashtags") or {}
     for key, tags in table.items():
@@ -176,6 +210,7 @@ def game_hashtags(cfg: dict, game: str) -> list[str]:
 def auto_meta_json(mp4: Path, game: str, cfg: dict) -> dict:
     """json для відео, у якого його немає (замість generate_meta.py)."""
     title = title_from_filename(mp4.stem, game, str((cfg.get("auto_meta") or {}).get("default_title") or ""))
+    title = ensure_stat(title, battle_stat(mp4.stem), title_lang(cfg))     # кількість шкоди/засвіту — у назві
     tags = game_hashtags(cfg, game)
     line = " ".join(tags)
     return {
@@ -192,6 +227,7 @@ def highlight_meta_json(mp4: Path, cfg: dict) -> dict:
     """json для хайлайту без json (зазвичай його кладе shorts-autocut). Без #shorts і без ШІ."""
     name = re.sub(r"\s*·\s*хайлайт$", "", mp4.stem)
     title = title_from_filename(name, "WoT", "World of Tanks — бій повністю 🔥")
+    title = ensure_stat(title, battle_stat(name), title_lang(cfg))
     tags = ["#wot", "#worldoftanks", "#танки"]
     return {
         "status": cfg.get("ready_status", "ready_to_post"),

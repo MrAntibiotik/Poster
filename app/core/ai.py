@@ -15,7 +15,7 @@ from pathlib import Path
 import requests
 
 from app.core import media
-from app.core.meta import _hashtags, game_hashtags, read_json, write_json
+from app.core.meta import _hashtags, battle_stat, ensure_stat, game_hashtags, read_json, stat_text, write_json
 
 log = logging.getLogger("ai")
 
@@ -83,6 +83,8 @@ def build_prompt_en(cfg: dict, game: str, filename: str, n_tags: int, has_frames
         "Requirements (everything in natural US English):",
         "• title — a catchy YouTube Shorts title up to 70 characters, no quotes, at most 1 emoji, "
         "no false clickbait; do not invent details that are not visible in the frames;",
+        *([f"• the title MUST contain the number from the battle: {stat_text(battle_stat(filename), 'en')};"]
+          if battle_stat(filename) else []),
         "• description — 1–2 sentences;",
         f"• hashtags — exactly {n_tags} hashtags with #: the game, the moment/genre, #shorts;",
         "• tiktok — a TikTok caption: 1 short sentence + these hashtags;",
@@ -108,6 +110,8 @@ def build_prompt(cfg: dict, game: str, filename: str, n_tags: int, has_frames: b
         "Вимоги (усе українською):",
         "• title — чіпка назва для YouTube Shorts до 70 символів, без лапок, максимум 1 емодзі, "
         "без неправдивого клікбейту; не вигадуй деталей, яких не видно на кадрах;",
+        *([f"• у назві ОБОВ'ЯЗКОВО число з бою: {stat_text(battle_stat(filename))};"]
+          if battle_stat(filename) else []),
         "• description — 1–2 речення опису;",
         f"• hashtags — рівно {n_tags} хештегів з #: гра, жанр/момент, українська аудиторія, #shorts;",
         "• tiktok — підпис для TikTok: 1 коротке речення + ці хештеги;",
@@ -194,6 +198,7 @@ def generate(cfg: dict, mp4: str | Path, game: str = "") -> dict:
             "content-type", "").startswith("application/json") else None
         raise AIError(f"Не вдалося розібрати відповідь Gemini{' (' + reason + ')' if reason else ''}") from e
     out = normalize(result, cfg, game, n_tags)
+    out["title"] = ensure_stat(out["title"], battle_stat(Path(mp4).stem), language(cfg))   # число — завжди в назві
     log.info("ШІ: «%s» %s", out["title"], " ".join(out["hashtags"]))
     return out
 
