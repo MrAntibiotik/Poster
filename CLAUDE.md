@@ -52,6 +52,10 @@
   по одному, лише коли немає звичайних публікацій, пауза `backfill_gap_min` (30), усього TikTok ≤ `daily_max` (12) за 24 год
   (з таблиці `history`); `RateLimited` (rate_limit / spam_risk) → `tt_blocked_until`; без токена — `tt_fill_auth` до нової
   авторизації; 2 невдачі або немає файлу — пропуск (`ttfill:{id}`). Неаудитований застосунок — лише SELF_ONLY (приватно).
+- Рішення користувача (27.11): застосунок не перевірений TikTok → публікація ЧЕРНЕТКОЮ у вхідні (`platforms.tiktok.inbox`,
+  `TikTok._publish_inbox`, `/v2/post/publish/inbox/video/init/`), користувач сам натискає «Опублікувати»; акаунт публічний.
+  Чернетки — ≤ 5 за добу. Direct Post (`inbox: false`) — лише після схвалення застосунку (інакше
+  `unaudited_client_can_only_post_to_private_accounts` — постійна помилка, без повторів).
 
 ## Історія публікацій (для аналізу)
 

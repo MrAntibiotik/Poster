@@ -64,6 +64,8 @@ class BackfillTest(FlowBase):
         self.assertEqual(self.tt.n, 3)                                     # 3 за добу — ліміт
         self.tick(24 * 60)
         self.assertEqual(self.tt.n, 4)
+        self.cfg["platforms"]["tiktok"].update(daily_max=12, inbox=True)
+        self.assertGreater(self.app.publisher.tiktok_next_at(self.now), self.now - 1)
         self.assertEqual([self.tt_status(i) for i in self.ids], ["ok"] * 4)
         self.assertEqual(self.yt.n, 4)                                     # YouTube вдруге не вантажимо
         self.assertEqual(self.app.publisher.tiktok_backlog(), [])

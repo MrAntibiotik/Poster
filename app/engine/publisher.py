@@ -371,6 +371,8 @@ class Publisher:
         day = self.app.db.q("SELECT ts FROM history WHERE platform='tiktok' AND result='ok' AND ts>? ORDER BY ts",
                             (now - 86400,))
         limit = max(1, int(c.get("daily_max", 12)))
+        if c.get("inbox", True):
+            limit = min(limit, 5)   # чернетки: TikTok тримає не більше ~5 неопублікованих у вхідних за добу
         if len(day) >= limit:
             at = max(at, int(day[len(day) - limit]["ts"]) + 86400)   # коли найстаріша з добових «вийде» з вікна
         return at

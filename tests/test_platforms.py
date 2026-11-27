@@ -199,6 +199,32 @@ class FacebookTest(Base):
 
 
 class TikTokTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.cfg["platforms"]["tiktok"]["inbox"] = False     # пряма публікація (Direct Post)
+
+    def test_inbox_draft(self):
+        self.token()
+        self.cfg["platforms"]["tiktok"]["inbox"] = True
+        f = self.http(tiktok, self.routes([]))
+        f.routes[-1] = ("POST", "status/fetch", Resp({"data": {"status": "SEND_TO_USER_INBOX"}, "error": {"code": "ok"}}))
+        r = tiktok.TikTok(self.cfg).publish(str(self.video), META)
+        self.assertTrue(r["inbox"])
+        self.assertIn("Опублікувати", r["note"])
+        urls = [c[1] for c in f.calls]
+        self.assertTrue(any("/inbox/video/init/" in u for u in urls))
+        self.assertFalse(any("creator_info" in u for u in urls))          # зайвих запитів немає
+        init = [c for c in f.calls if "/video/init/" in c[1]][0][2]["json"]
+        self.assertNotIn("post_info", init)
+
+    def test_unaudited_is_permanent(self):
+        self.token()
+        self.http(tiktok, [("POST", "creator_info", Resp({"error": {
+            "code": "unaudited_client_can_only_post_to_private_accounts", "message": "x"}}))])
+        with self.assertRaises(PublishError) as cm:
+            tiktok.TikTok(self.cfg).publish(str(self.video), META)
+        self.assertTrue(getattr(cm.exception, "permanent", False))
+
     def token(self, expires_in=3600):
         d = self.tmp / "tokens"
         d.mkdir(exist_ok=True)

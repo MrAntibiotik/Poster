@@ -20,7 +20,7 @@ log = logging.getLogger("tiktok")
 
 API = "https://open.tiktokapis.com"
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
-SCOPES = "user.info.basic,user.info.stats,video.publish,video.list"
+SCOPES = "user.info.basic,user.info.stats,video.publish,video.upload,video.list"
 MB = 1024 * 1024
 # обмеження TikTok → не стукати до кінця паузи (секунди)
 LIMIT_ERRORS = {"rate_limit_exceeded": 3600, "spam_risk_too_many_posts": 24 * 3600,
@@ -208,6 +208,8 @@ class TikTok(Platform):
         return self._post("/v2/post/publish/creator_info/query/", {})
 
     def publish(self, video_path: str, meta) -> dict:
+        if self.pcfg.get("inbox", True):
+            return self._publish_inbox(video_path)
         creator = self._creator()
         username = creator.get("creator_username") or ""
         options = creator.get("privacy_level_options") or []
@@ -217,12 +219,7 @@ class TikTok(Platform):
             note = f"TikTok не дозволяє {want}, опубліковано як SELF_ONLY"
             want = "SELF_ONLY"
 
-        size = os.path.getsize(video_path)
-        if size <= 64 * MB:
-            chunk, count = size, 1
-        else:
-            chunk = 10 * MB
-            count = size // chunk  # останній шматок забирає залишок (≤ 20 МБ)
+        size, chunk, count = self._chunks(video_path)
         init = self._post("/v2/post/publish/video/init/", {
             "post_info": {
                 "title": meta.tiktok_text[:2200],
@@ -236,21 +233,7 @@ class TikTok(Platform):
                             "chunk_size": chunk, "total_chunk_count": count},
         })
         publish_id, upload_url = init["publish_id"], init["upload_url"]
-
-        with open(video_path, "rb") as f:
-            for i in range(count):
-                start = i * chunk
-                end = size - 1 if i == count - 1 else start + chunk - 1
-                f.seek(start)
-                data = f.read(end - start + 1)
-                try:
-                    r = requests.put(upload_url, data=data, timeout=900, headers={
-                        "Content-Type": "video/mp4", "Content-Length": str(len(data)),
-                        "Content-Range": f"bytes {start}-{end}/{size}"})
-                except requests.RequestException as e:
-                    raise PublishError(f"TikTok upload: {e}") from e
-                if r.status_code not in (200, 201, 206):
-                    raise PublishError(f"TikTok upload HTTP {r.status_code}: {r.text[:200]}")
+        self._upload(video_path, upload_url, size, chunk, count)
 
         out = {"id": publish_id, "url": f"https://www.tiktok.com/@{username}" if username else "",
                "privacy": want}
@@ -278,6 +261,56 @@ class TikTok(Platform):
         if note:
             out["note"] = note
         return out
+
+    @staticmethod
+    def _chunks(video_path: str) -> tuple[int, int, int]:
+        size = os.path.getsize(video_path)
+        if size <= 64 * MB:
+            return size, size, 1
+        chunk = 10 * MB
+        return size, chunk, size // chunk  # останній шматок забирає залишок (≤ 20 МБ)
+
+    def _publish_inbox(self, video_path: str) -> dict:
+        """Чернетка у вхідні TikTok (Upload to TikTok, video.upload): працює й без перевірки застосунку, акаунт
+        публічний. Вам приходить сповіщення — відкриваєте, натискаєте «Опублікувати». Перевірки статусу — рідко."""
+        size, chunk, count = self._chunks(video_path)
+        init = self._post("/v2/post/publish/inbox/video/init/", {
+            "source_info": {"source": "FILE_UPLOAD", "video_size": size,
+                            "chunk_size": chunk, "total_chunk_count": count}})
+        publish_id = init["publish_id"]
+        self._upload(video_path, init["upload_url"], size, chunk, count)
+        out = {"id": publish_id, "url": "", "inbox": True,
+               "note": "у вхідних TikTok — відкрийте сповіщення в застосунку й натисніть «Опублікувати»"}
+        for wait in (15, 30, 60, 120, 240):
+            time.sleep(wait)
+            try:
+                st = self._post("/v2/post/publish/status/fetch/", {"publish_id": publish_id})
+            except PublishError as e:
+                log.warning("TikTok status: %s", e)
+                continue
+            status = st.get("status")
+            if status == "FAILED":
+                raise PublishError(f"TikTok: {st.get('fail_reason')}")
+            if status in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                return out
+        out["note"] = "TikTok ще обробляє — чернетка з'явиться у вхідних TikTok"
+        return out
+
+    def _upload(self, video_path: str, upload_url: str, size: int, chunk: int, count: int) -> None:
+        with open(video_path, "rb") as f:
+            for i in range(count):
+                start = i * chunk
+                end = size - 1 if i == count - 1 else start + chunk - 1
+                f.seek(start)
+                data = f.read(end - start + 1)
+                try:
+                    r = requests.put(upload_url, data=data, timeout=900, headers={
+                        "Content-Type": "video/mp4", "Content-Length": str(len(data)),
+                        "Content-Range": f"bytes {start}-{end}/{size}"})
+                except requests.RequestException as e:
+                    raise PublishError(f"TikTok upload: {e}") from e
+                if r.status_code not in (200, 201, 206):
+                    raise PublishError(f"TikTok upload HTTP {r.status_code}: {r.text[:200]}")
 
     def get_views(self, result: dict) -> int | None:
         pid = result.get("post_id")

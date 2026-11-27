@@ -143,6 +143,7 @@ DEFAULTS: dict = {
             "disable_comment": False,
             "disable_duet": False,
             "disable_stitch": False,
+            "inbox": True,             # чернеткою у вхідні TikTok (ви натискаєте «Опублікувати») — для неперевіреного застосунку
             "backfill": True,          # досилати в TikTok уже опубліковані (YouTube/Instagram) шортси
             "backfill_gap_min": 30,    # пауза між досиланнями
             "daily_max": 12,           # усіх публікацій TikTok за 24 год (ліміт TikTok ~15 на автора за добу)
