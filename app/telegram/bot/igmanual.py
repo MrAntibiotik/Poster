@@ -159,3 +159,62 @@ class IgManualMixin:
         answer(f"🔁 У черзі на повтор: {len(done)} — по одному, через API")
         log.info("Instagram: повтор через API на прохання — %s", ", ".join(f"#{i}" for i in done))
         self._bg(lambda: self.app.publisher.finish_instagram(now_ts()))   # перший — одразу, решта — по черзі
+
+    # ---------------- «🎵 TikTok»: опубліковані в TikTok — перезалити ----------------
+    def tt_published_items(self) -> list[dict]:
+        out = []
+        for it in self.db.items("status='posted'", order="COALESCE(posted_at, 0), id"):
+            r = (it.get("results") or {}).get("tiktok") or {}
+            if r.get("status") == "ok":
+                out.append(it)
+        return out
+
+    def tt_list(self, chat: int) -> None:
+        from app.core.config import fmt_slot
+        items = self.tt_published_items()
+        redo = [it for it in self.app.publisher.tiktok_backlog()
+                if ((it.get("results") or {}).get("tiktok") or {}).get("status") == "redo"]
+        if not items and not redo:
+            return self.say(chat, "🎵 У TikTok ще нічого не надіслано.")
+        lines = [f"🎵 <b>Надіслано в TikTok: {len(items)}</b>",
+                 "🔁 — надіслати це відео в TikTok ще раз (повний файл, чернеткою). Стару чернетку / допис у TikTok "
+                 "видаліть самі. Повтор іде в межах ліміту TikTok (до 5 чернеток за добу), по одному.", ""]
+        now = now_ts()
+        for it in items[-40:]:
+            r = it["results"]["tiktok"]
+            when = fmt_slot(self.cfg, int(r.get("published_at") or it.get("posted_at") or now), now)
+            lines.append(f"#{it['id']} {esc(self._meta(it).yt_title[:40])} — {when}")
+        if redo:
+            lines += ["", "⏳ Чекають повтору: " + ", ".join(f"#{it['id']}" for it in redo)]
+        rows, row = [], []
+        for it in items[-40:]:
+            row.append({"text": f"🔁 #{it['id']}", "callback_data": f"ttredo:{it['id']}"})
+            if len(row) == 4:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+        if items:
+            rows.append([{"text": f"🔁 Перезалити всі ({len(items)})", "callback_data": "ttredoall:0"}])
+        self.say(chat, "\n".join(lines), reply_markup={"inline_keyboard": rows})
+
+    def tt_redo(self, chat: int, item_id: int, answer, all_items: bool = False) -> None:
+        ids = [it["id"] for it in self.tt_published_items()] if all_items else [item_id]
+        done = []
+        for i in ids:
+            item = self.db.get_item(i)
+            r = ((item or {}).get("results") or {}).get("tiktok") or {}
+            if not item or r.get("status") != "ok" or self.app.publisher.is_active(i):
+                continue
+            results = dict(item["results"])
+            results["tiktok"] = {"status": "redo", "since": now_ts(), "prev": r.get("id"),
+                                 "note": "чекає повторного надсилання в TikTok"}
+            self.db.update_item(i, results=results)
+            self.db.set(f"ttfill:{i}", None)
+            self.db.event(i, "tt_redo_requested", {})
+            done.append(i)
+        if not done:
+            return answer("Нічого перезаливати", True)
+        answer(f"🔁 У черзі на TikTok: {len(done)}")
+        log.info("TikTok: перезалити на прохання — %s", ", ".join(f"#{i}" for i in done))
+        self._bg(lambda: self.app.publisher.tiktok_backfill(now_ts()))

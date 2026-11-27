@@ -69,7 +69,7 @@ class BaseMixin:
             stop = "✅ Відновити публікації" if self.stopped() else "⛔ Стоп публікацій"
             rows = [["📋 Черга", "🕐 Статус", "📊 Звіт"], ["📈 Аналітика", "🧪 Тест-слот", "🔌 Платформи"],
                     [pause, "👥 Доступ", "⚠️ Невдалі"], ["🎮 Стрім", "⬆️ Оновити", stop],
-                    ["📄 Журнал", "🧹 Очистити чат", "❓ Довідка"], ["📸 Не в Instagram"]]
+                    ["📄 Журнал", "🧹 Очистити чат", "❓ Довідка"], ["📸 Не в Instagram", "🎵 TikTok"]]
             from app.channels import eu_tab
             if eu_tab.available(self.cfg):
                 rows.append(["🇬🇧 EU-канал"])

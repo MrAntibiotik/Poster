@@ -367,6 +367,7 @@ class Publisher:
             if r.get("status") == "error" and int(self.app.db.get(f"ttfill:{it['id']}") or 0) >= self.TT_MAX_TRIES:
                 continue
             out.append(it)
+        out.sort(key=lambda it: ((it["results"].get("tiktok") or {}).get("status") != "redo"))   # повтори — першими
         return out
 
     def _tiktok_caption(self, item: dict, meta) -> None:

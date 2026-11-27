@@ -128,6 +128,10 @@ class CallbacksMixin:
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
             return self.instagram_send_now(chat, target, answer)
+        if action in ("ttredo", "ttredoall"):
+            if self.role(chat) != "admin":
+                return answer("⛔ Лише для адміністратора", True)
+            return self.tt_redo(chat, target, answer, all_items=action == "ttredoall")
         if action in ("igretry", "igretryall"):
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)

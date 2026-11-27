@@ -213,6 +213,10 @@ class CommandsMixin:
                 return reply("⛔ Лише для адміністратора.", False)
             text, kb = self.stream_text()
             reply(text, kb=kb)
+        elif cmd == "/tiktok":
+            if role != "admin":
+                return reply("⛔ Лише для адміністратора.", False)
+            self.tt_list(chat)
         elif cmd == "/instagram":
             if role != "admin":
                 return reply("⛔ Лише для адміністратора.", False)

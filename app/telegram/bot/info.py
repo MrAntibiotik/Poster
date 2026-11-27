@@ -72,7 +72,7 @@ class InfoMixin:
                 lines.append(f"\n✅ <b>{NAMES[p]}</b>" + (f" — {esc(str(r.get('note')))}" if r.get("note") else ""))
                 for t in r.get("tried") or []:
                     lines.append(f"   ✖️ не пройшло: {esc(str(t)[:400])}")
-            elif r.get("status") in ("processing", "ig_next", "ig_wait", "manual", "skipped"):
+            elif r.get("status") in ("processing", "ig_next", "ig_wait", "manual", "skipped", "redo"):
                 # не помилка: обробляється / чекає нового завантаження / черги / надіслано вам у Telegram
                 from app.insights.containers import wait_text
                 st = r.get("status")
@@ -142,7 +142,7 @@ class InfoMixin:
         return None
 
     def has_details(self, item: dict) -> bool:
-        return any(r.get("status") not in ("ok", "manual", "skipped", "processing", "ig_wait", "ig_next") or r.get("tried") for r in item["results"].values())
+        return any(r.get("status") not in ("ok", "manual", "skipped", "processing", "ig_wait", "ig_next", "redo") or r.get("tried") for r in item["results"].values())
 
     def update_now(self, force: bool = False) -> tuple[str, dict | None]:
         """Оновлення одразу, без очікування. Якщо саме йде публікація — питаємо (якщо не force)."""

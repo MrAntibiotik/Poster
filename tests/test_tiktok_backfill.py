@@ -118,6 +118,22 @@ class BackfillTest(FlowBase):
         self.tick(31)                                                      # двічі не вийшло — тепер видно
         self.assertEqual([i["id"] for i in self.app.scheduler.failed_items()], [self.ids[0]])
 
+    def test_redo_published_first(self):
+        self.tick()
+        a = self.ids[0]
+        self.assertEqual(self.tt_status(a), "ok")
+        bot = self.app.bot
+        self.assertEqual([i["id"] for i in bot.tt_published_items()], [a])
+        bot._bg = lambda fn, *args: None
+        bot.tt_redo(42, a, lambda *x: None)
+        self.assertEqual(self.tt_status(a), "redo")
+        self.assertEqual(self.app.scheduler.failed_items(), [])
+        self.assertEqual(self.app.publisher.tiktok_backlog()[0]["id"], a)   # повтор — першим
+        self.tick(31)
+        self.assertEqual(self.tt_status(a), "ok")
+        self.assertEqual(self.tt.n, 2)
+        bot.tt_list(42)
+
 
 if __name__ == "__main__":
     unittest.main()
