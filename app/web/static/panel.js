@@ -407,8 +407,10 @@ $("#ttSave").addEventListener("click", async ev => {
 });
 $("#ttAuth").addEventListener("click", ev => run(async () => {
   const w = window.open("about:blank", "_blank");
-  const j = await api("/api/auth/tiktok", {});
+  let j;
+  try { j = await api("/api/auth/tiktok", {}); } catch(e) { if (w) w.close(); throw e; }
   if (w) w.location = j.url; else window.open(j.url, "_blank");
+  const a = $("#ttLink"); a.href = j.url; a.classList.remove("hidden");
   $("#ttManual").classList.toggle("hidden", j.local);
   return {message: j.local ? "Увійдіть у TikTok у новій вкладці — панель сама отримає токен" : "Увійдіть у TikTok, потім вставте адресу нижче"};
 }, ev.target));

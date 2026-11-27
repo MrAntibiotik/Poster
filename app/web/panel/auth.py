@@ -71,6 +71,9 @@ class AuthMixin:
     def tiktok_start(self) -> dict:
         from app.platforms.tiktok import TikTok
         tt = TikTok(self.reload())
+        flow = self.tiktok_flow
+        if flow and flow.get("local") and self.jobs.get("tiktok_auth", {}).get("state") == "running":
+            return {"url": flow["url"], "local": True}   # повторне натискання — той самий вхід (сервер уже чекає)
         flow = tt.auth_begin()
         self.tiktok_flow = flow
         if flow["local"]:
