@@ -124,6 +124,8 @@ class SlotsMixin:
                 continue
             errs = {p: r for p, r in item["results"].items()
                     if r.get("status") not in ("ok", "manual", "skipped", "processing", "ig_wait", "ig_next") and p in self.app.platforms and p not in item["disabled"]}
+            if item["status"] == "posted" and "tiktok" in errs and self.app.publisher.tiktok_auto(item):
+                errs.pop("tiktok")      # TikTok програма дошле сама (досилання) — не «невдала»
             if item["status"] == "failed" or errs:
                 out.append({**item, "errors": errs})
         return out

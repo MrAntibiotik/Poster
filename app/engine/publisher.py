@@ -216,7 +216,11 @@ class Publisher:
                    and not (k == "instagram" and single_ig)]   # діагностичний режим: Instagram без автоповторів
         if limited:
             self._retry_after_limit(item_id, max(limited) + 120)
-        if failed and hasattr(app.bot, "notify_failed"):
+        if item.get("status") == "posted" or ok or waiting:
+            tell = [k for k in failed if not (k == "tiktok" and self.tiktok_auto({**item, "results": results}))]
+        else:
+            tell = failed
+        if tell and hasattr(app.bot, "notify_failed"):
             app.bot.notify_failed(item_id)
         log.info("#%s: успішно %s, помилки %s", item_id, ok, failed)
 
@@ -362,6 +366,13 @@ class Publisher:
                 continue
             out.append(it)
         return out
+
+    def tiktok_auto(self, item: dict) -> bool:
+        """Помилку TikTok цього (уже опублікованого) шортса програма дошле сама — не «невдала публікація»."""
+        if "tiktok" not in self.app.platforms or not self._tt_cfg().get("backfill", True):
+            return False
+        r = (item.get("results") or {}).get("tiktok") or {}
+        return r.get("status") == "error" and int(self.app.db.get(f"ttfill:{item['id']}") or 0) < self.TT_MAX_TRIES
 
     def tiktok_next_at(self, now: int) -> int:
         """Коли можна наступне досилання: пауза між публікаціями, ліміт за добу, обмеження від TikTok."""

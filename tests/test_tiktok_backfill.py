@@ -109,6 +109,15 @@ class BackfillTest(FlowBase):
         self.assertEqual(self.tt_status(self.ids[0]), "error")
         self.assertEqual(self.tt_status(self.ids[1]), "ok")
 
+    def test_tiktok_error_not_in_failed_list(self):
+        self.tt.fail = RuntimeError("TikTok: boom")
+        self.tick()
+        self.assertEqual(self.tt_status(self.ids[0]), "error")
+        self.assertEqual(self.app.scheduler.failed_items(), [])            # дошле сама — не «невдала»
+        self.tick(31)
+        self.tick(31)                                                      # двічі не вийшло — тепер видно
+        self.assertEqual([i["id"] for i in self.app.scheduler.failed_items()], [self.ids[0]])
+
 
 if __name__ == "__main__":
     unittest.main()
