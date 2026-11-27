@@ -193,6 +193,12 @@ class App:
         tt = self.cfg["platforms"]["tiktok"]
         if tt.get("enabled"):
             lines.append("TikTok: " + ("публічно" if tt.get("public") else "приватно (SELF_ONLY)"))
+            if "tiktok" in self.platforms and tt.get("backfill", True):
+                left = len(self.publisher.tiktok_backlog())
+                if left:
+                    at = self.publisher.tiktok_next_at(now)
+                    lines.append(f"🎵 Досилаю в TikTok уже опубліковані: залишилось {left}, наступне "
+                                 + ("зараз" if at <= now else fmt_slot(self.cfg, at, now)))
         if self.db.get("health_ts"):
             lines.append(f"\n🔐 <b>Доступи</b> (перевірено {fmt_slot(self.cfg, int(self.db.get('health_ts')), now)}):")
             for p in self.platforms:

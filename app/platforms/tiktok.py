@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from .base import Platform, PublishError, TokenExpired
+from .base import Platform, PublishError, RateLimited, TokenExpired
 
 log = logging.getLogger("tiktok")
 
@@ -22,6 +22,10 @@ API = "https://open.tiktokapis.com"
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
 SCOPES = "user.info.basic,user.info.stats,video.publish,video.list"
 MB = 1024 * 1024
+# обмеження TikTok → не стукати до кінця паузи (секунди)
+LIMIT_ERRORS = {"rate_limit_exceeded": 3600, "spam_risk_too_many_posts": 24 * 3600,
+                "spam_risk_too_many_pending_share": 6 * 3600, "spam_risk_user_banned_from_posting": 24 * 3600,
+                "spam_risk": 24 * 3600, "reached_active_user_cap": 24 * 3600}
 TOKEN_ERRORS = {"access_token_invalid", "token_not_authorized_for_specified_scope",
                 "scope_not_authorized", "invalid_token"}
 
@@ -86,6 +90,8 @@ class TikTok(Platform):
             msg = f"TikTok {code}: {err.get('message')}"
             if code in TOKEN_ERRORS or r.status_code == 401:
                 raise TokenExpired(msg)
+            if code in LIMIT_ERRORS or r.status_code == 429:
+                raise RateLimited(msg, int(time.time()) + LIMIT_ERRORS.get(code, 3600))
             raise PublishError(msg)
         return j.get("data") or {}
 

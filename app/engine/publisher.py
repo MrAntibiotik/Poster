@@ -342,6 +342,115 @@ class Publisher:
                     "note": "Instagram через API не прийняв — надіслано вам у Telegram"}
         return {"status": "error", "attempts": attempts, "error": str(last)[:2000]}
 
+    # ---------------- TikTok: досилання вже опублікованих шортсів ----------------
+    TT_MAX_TRIES = 2
+
+    def _tt_cfg(self) -> dict:
+        return self.app.cfg["platforms"].get("tiktok") or {}
+
+    def tiktok_backlog(self) -> list[dict]:
+        """Опубліковані (YouTube/Instagram/Facebook) шортси, яких ще немає в TikTok — від найстаріших."""
+        out = []
+        for it in self.app.db.items("status='posted'", order="COALESCE(posted_at, 0), id"):
+            if "tiktok" in (it.get("disabled") or []):
+                continue
+            r = (it.get("results") or {}).get("tiktok") or {}
+            if r.get("status") in DONE:
+                continue
+            if r.get("status") == "error" and int(self.app.db.get(f"ttfill:{it['id']}") or 0) >= self.TT_MAX_TRIES:
+                continue
+            out.append(it)
+        return out
+
+    def tiktok_next_at(self, now: int) -> int:
+        """Коли можна наступне досилання: пауза між публікаціями, ліміт за добу, обмеження від TikTok."""
+        c = self._tt_cfg()
+        gap = 60 * int(c.get("backfill_gap_min", 30))
+        at = max(int(self.app.db.get("tt_blocked_until") or 0), int(self.app.db.get("tt_fill_last") or 0) + gap)
+        day = self.app.db.q("SELECT ts FROM history WHERE platform='tiktok' AND result='ok' AND ts>? ORDER BY ts",
+                            (now - 86400,))
+        limit = max(1, int(c.get("daily_max", 12)))
+        if len(day) >= limit:
+            at = max(at, int(day[len(day) - limit]["ts"]) + 86400)   # коли найстаріша з добових «вийде» з вікна
+        return at
+
+    def tiktok_backfill(self, now: int | None = None) -> None:
+        now = now or now_ts()
+        app = self.app
+        if "tiktok" not in app.platforms or not self._tt_cfg().get("backfill", True) or app.cfg.get("dry_run"):
+            return
+        if app.db.get("stopped") == "1":
+            return
+        auth = int(app.db.get("tt_fill_auth") or 0)
+        if auth:   # токен TikTok не працював — чекаємо нової авторизації (новий файл токена)
+            tf = getattr(app.platforms["tiktok"], "token_file", None)
+            if not tf or not Path(tf).exists() or Path(tf).stat().st_mtime <= auth:
+                return
+            app.db.set("tt_fill_auth", None)
+        with self._lock:
+            if self.running is not None or self.waiting or getattr(self, "_tt_busy", False):
+                return   # звичайні публікації — першими
+        if now < self.tiktok_next_at(now):
+            return
+        it = None
+        for cand in self.tiktok_backlog():
+            if self.is_active(cand["id"]):
+                continue
+            try:
+                it = self._ensure_file(cand)       # файлу немає — пропускаємо без жодного запиту до TikTok
+                break
+            except RuntimeError as e:
+                log.info("#%s tiktok: не досилаю — %s", cand["id"], e)
+                results = dict(cand["results"])
+                results["tiktok"] = {"status": "error", "attempts": 0, "error": str(e)[:500]}
+                app.db.update_item(cand["id"], results=results)
+                app.db.set(f"ttfill:{cand['id']}", self.TT_MAX_TRIES)
+        if it is None:
+            return
+        with self._lock:
+            self._tt_busy = True
+            self.active.add(it["id"])
+        app.db.set("tt_fill_last", now)
+
+        def work():
+            try:
+                self._tiktok_fill_one(it["id"])
+            except Exception:  # noqa: BLE001
+                log.exception("#%s tiktok: досилання аварійно завершилось", it["id"])
+            finally:
+                with self._lock:
+                    self._tt_busy = False
+                    self.active.discard(it["id"])
+        if self.sync:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True, name="tiktok-backfill").start()
+
+    def _tiktok_fill_one(self, item_id: int) -> None:
+        app, db = self.app, self.app.db
+        item = db.get_item(item_id)
+        meta = apply_always_hashtags(load_meta(item["json"], item["title_override"]), app.cfg)
+        log.info("#%s tiktok: досилаю вже опублікований шортс «%s»", item_id, meta.yt_title)
+        res = self._publish_one("tiktok", item, meta)
+        if res is None:
+            return
+        results = dict(db.get_item(item_id)["results"])
+        results["tiktok"] = res
+        db.update_item(item_id, results=results)
+        if res.get("status") == "ok":
+            db.set(f"ttfill:{item_id}", None)
+        else:
+            if res.get("retry_at"):
+                db.set("tt_blocked_until", res["retry_at"])      # обмеження TikTok — до кінця паузи нічого
+            elif res.get("reauth"):
+                db.set("tt_fill_auth", now_ts())                  # без токена — стоп, доки не авторизуєте
+            else:
+                db.set(f"ttfill:{item_id}", int(db.get(f"ttfill:{item_id}") or 0) + 1)
+        try:
+            app.bot.refresh(item_id)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _hist(self, it: dict, plat, result: str, since=None, polls=None, r: dict | None = None, **kw) -> None:
         """Запис фонової події Instagram в історію — зі станом контейнера (status_code / status), етапом і ВСІЄЮ
         історією перевірок — і підсумок у журнал контейнерів."""

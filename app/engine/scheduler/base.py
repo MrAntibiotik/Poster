@@ -54,6 +54,10 @@ class BaseMixin:
             self.app.publisher.finish_instagram(now)
         except Exception as e:  # noqa: BLE001
             log.warning("Фонова публікація Instagram: %s", e)
+        try:   # досилання старих шортсів у TikTok — по одному, з паузою і в межах ліміту TikTok
+            self.app.publisher.tiktok_backfill(now)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Досилання в TikTok: %s", e)
         self.maybe_ai()
         self.maybe_update(now)
         if time.time() - self._last_heal >= 60:  # раз на хвилину: підписи відео, що «застрягли» без зв'язку
