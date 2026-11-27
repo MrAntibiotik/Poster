@@ -377,7 +377,8 @@ class Publisher:
             self.app.bot.send(f"🎵 <b>TikTok: чернетка #{item['id']} у вхідних</b>\n"
                               "Відкрийте сповіщення TikTok, <b>видаліть хештег, який TikTok додав сам</b>, вставте підпис "
                               "(натисніть на текст нижче — скопіюється) і «Опублікувати»:\n\n"
-                              f"<code>{escape(meta.tiktok_text[:2200])}</code>")
+                              f"<code>{escape(meta.tiktok_text[:2200])}</code>",
+                              html_mode=True, keep=f"ttcap{item['id']}")   # не зникає, доки не опублікуєте
         except Exception as e:  # noqa: BLE001
             log.warning("#%s tiktok: не вдалося надіслати підпис: %s", item["id"], e)
 
@@ -476,7 +477,7 @@ class Publisher:
                     db.set("tt_unaudited_told", now_ts())
                     app.bot.send("🎵 TikTok не приймає відео: застосунок ще не пройшов перевірку TikTok, тому може "
                                  "публікувати лише в <b>приватний акаунт</b>. Зробіть акаунт приватним: TikTok → Профіль → "
-                                 "☰ → Налаштування → Конфіденційність → «Приватний акаунт». Досилання продовжиться саме.")
+                                 "☰ → Налаштування → Конфіденційність → «Приватний акаунт». Досилання продовжиться саме.", html_mode=True)
             elif res.get("reauth"):
                 db.set("tt_fill_auth", now_ts())                  # без токена — стоп, доки не авторизуєте
             else:
