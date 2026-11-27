@@ -281,6 +281,7 @@ class Publisher:
             plat.report = lambda phase, _i=item["id"]: self._report(_i, phase)
         except AttributeError:
             pass
+        app.db.set(f"pubphase:{item['id']}", None)   # час етапу — від цієї спроби, а не від давньої
         self._report(item["id"], "завантажую")
         if key == "instagram" and hasattr(plat, "upload_only") and not app.cfg.get("dry_run"):
             if app.db.get("stopped") == "1" or app.db.get(f"held:{item['id']}"):
@@ -330,7 +331,7 @@ class Publisher:
                 last = e
                 log.warning("#%s %s: спроба %d/%d невдала: %s", item["id"], key, i, attempts, e,
                             exc_info=not isinstance(e, (OSError,)) and log.isEnabledFor(logging.DEBUG))
-                if "не прийняв відео" in str(e):
+                if "не прийняв відео" in str(e) or getattr(e, "permanent", False):
                     break  # Instagram уже перепробував усі варіанти файлу — повторювати все ще раз марно
                 if i < attempts:
                     app.db.set(f"pubtry:{item['id']}:{key}", f"{i + 1}/{attempts}")
@@ -442,6 +443,13 @@ class Publisher:
         else:
             if res.get("retry_at"):
                 db.set("tt_blocked_until", res["retry_at"])      # обмеження TikTok — до кінця паузи нічого
+            elif "unaudited_client" in str(res.get("error") or ""):   # акаунт не приватний — не вина відео
+                db.set("tt_blocked_until", now_ts() + 3600)
+                if now_ts() - int(db.get("tt_unaudited_told") or 0) > 86400:
+                    db.set("tt_unaudited_told", now_ts())
+                    app.bot.send("🎵 TikTok не приймає відео: застосунок ще не пройшов перевірку TikTok, тому може "
+                                 "публікувати лише в <b>приватний акаунт</b>. Зробіть акаунт приватним: TikTok → Профіль → "
+                                 "☰ → Налаштування → Конфіденційність → «Приватний акаунт». Досилання продовжиться саме.")
             elif res.get("reauth"):
                 db.set("tt_fill_auth", now_ts())                  # без токена — стоп, доки не авторизуєте
             else:
