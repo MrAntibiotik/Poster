@@ -313,6 +313,8 @@ class Publisher:
                                  item["mp4"], Path(item["mp4"]).stat().st_size / 1024 / 1024)
                     r = plat.publish(item["mp4"], meta)
                 log.info("#%s %s: опубліковано %s", item["id"], key, r.get("url"))
+                if key == "tiktok" and r.get("inbox"):
+                    self._tiktok_caption(item, meta)
                 if hasattr(app.bot, "resolve"):
                     app.bot.resolve(f"reauth_{key}")
                 return {"status": "ok", "attempts": i, "published_at": now_ts(), **r}
@@ -366,6 +368,17 @@ class Publisher:
                 continue
             out.append(it)
         return out
+
+    def _tiktok_caption(self, item: dict, meta) -> None:
+        """Чернетка TikTok приходить без підпису (API не дозволяє) — надсилаємо підпис, щоб скопіювати одним дотиком."""
+        from html import escape
+        try:
+            self.app.bot.send(f"🎵 <b>TikTok: чернетка #{item['id']} у вхідних</b>\n"
+                              "Відкрийте сповіщення TikTok, <b>видаліть хештег, який TikTok додав сам</b>, вставте підпис "
+                              "(натисніть на текст нижче — скопіюється) і «Опублікувати»:\n\n"
+                              f"<code>{escape(meta.tiktok_text[:2200])}</code>")
+        except Exception as e:  # noqa: BLE001
+            log.warning("#%s tiktok: не вдалося надіслати підпис: %s", item["id"], e)
 
     def tiktok_auto(self, item: dict) -> bool:
         """Помилку TikTok цього (уже опублікованого) шортса програма дошле сама — не «невдала публікація»."""

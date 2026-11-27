@@ -50,7 +50,7 @@ FIELDS = {
     "platforms.instagram.enabled": "bool", "platforms.instagram.share_to_feed": "bool", "platforms.instagram.max_upload_mb": "int",
     "platforms.instagram.single_attempt": "bool", "platforms.instagram.manual": "bool", "platforms.instagram.silent_wait": "bool", "platforms.instagram.chunked_upload": "bool", "platforms.instagram.max_seconds": "float",
     "platforms.facebook.enabled": "bool",
-    "platforms.tiktok.enabled": "bool", "platforms.tiktok.inbox": "bool", "platforms.tiktok.public": "bool", "platforms.tiktok.redirect_uri": "str",
+    "platforms.tiktok.enabled": "bool", "platforms.tiktok.inbox": "bool", "platforms.tiktok.hashtags": "taglist", "platforms.tiktok.public": "bool", "platforms.tiktok.redirect_uri": "str",
     "auto_meta.enabled": "bool", "auto_meta.hashtags": "tagmap",
     "always_hashtags.tags": "taglist", "always_hashtags.in_title": "bool", "always_hashtags.in_captions": "bool",
     "ai.enabled": "bool", "ai.model": "str", "ai.hashtags_count": "int", "ai.channel_description": "str",

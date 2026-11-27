@@ -260,6 +260,11 @@ def apply_always_hashtags(meta: PostMeta, cfg: dict) -> PostMeta:
             return f"{text} {' '.join(missing)}".strip() if missing else text
         meta.tiktok_text = add(meta.tiktok_text)
         meta.instagram_text = add(meta.instagram_text)
+    tt_tags = _hashtags(((cfg.get("platforms") or {}).get("tiktok") or {}).get("hashtags") or [])
+    if tt_tags:   # TikTok: назва + лише ваші хештеги для TikTok
+        base = re.sub(r"\s+", " ", HASHTAG_RE.sub("", meta.tiktok_text or "")).strip()
+        meta.tiktok_text = f"{base} {' '.join(tt_tags)}".strip()
+    if conf.get("in_captions", True):
         meta.facebook_text = add(meta.facebook_text)
     # окремі хештеги (опис YouTube) — без тих, що вже стоять у назві
     if conf.get("in_title", True):
