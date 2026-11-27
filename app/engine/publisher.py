@@ -519,8 +519,8 @@ class Publisher:
             r = ((it["results"] or {}).get("instagram") or {})
             if it["id"] == exclude or r.get("status") not in IG_BUSY:
                 continue
-            if r.get("status") == "ig_next" and int(r.get("not_before") or 0) > now:
-                continue   # нове завантаження — пізніше; поки що Instagram вільний для інших
+            if r.get("status") == "ig_next" and (int(r.get("not_before") or 0) > now or not self.is_active(it["id"])):
+                continue   # нове завантаження ще не почалось — Instagram вільний (інакше два ig_next блокують одне одного)
             if r.get("status") == "processing" and now - int(r.get("since") or now) > limit:
                 continue
             return it["id"]

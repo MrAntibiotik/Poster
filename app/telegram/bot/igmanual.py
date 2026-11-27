@@ -19,6 +19,7 @@ class IgManualMixin:
             **(self.cfg["platforms"].get("instagram") or {}), "copy_target_mb": TG_BOT_LIMIT_MB}}}
         path = media.instagram_copy(item["mp4"], cfg)        # 1080×1920, ≤ 59,5 с, ≤ 47 МБ — бот може надіслати
         kb = {"inline_keyboard": [[{"text": "✅ Опубліковано в Instagram", "callback_data": f"igdone:{item_id}"}],
+                                  [{"text": "🔁 Спробувати ще раз через API", "callback_data": f"igretry:{item_id}"}],
                                   [{"text": "⏭ Пропустити Instagram", "callback_data": f"igskip:{item_id}"}]]}
         caption = (f"📸 <b>Для Instagram</b> · #{item_id} · вертикальне 1080×1920, оригінальна якість файлу\n"
                    "1) Утримайте відео → «Поділитися» → Instagram → Reels\n"
@@ -89,3 +90,72 @@ class IgManualMixin:
                 log.warning("Instagram вручну #%s: %s", item_id, e)
                 self.say(chat, f"⚠️ Не вдалося надіслати відео для Instagram: {e}", html_mode=False)
         self._bg(work)
+
+    # ---------------- «📸 Не в Instagram»: список і повтор через API ----------------
+    IG_NOT_DONE = ("manual", "error")   # надіслано вам, але не відмічено ✅ / помилка
+
+    def ig_pending_items(self) -> list[dict]:
+        """Шортси, що вийшли (або мали вийти) деінде, а в Instagram — ні: надіслано вручну без «✅» або помилка."""
+        out = []
+        for it in self.db.items("status IN ('posted','failed')", order="id"):
+            if "instagram" in (it.get("disabled") or []):
+                continue
+            r = (it.get("results") or {}).get("instagram")
+            if r and r.get("status") in self.IG_NOT_DONE:
+                out.append(it)
+        return out
+
+    def ig_retry_list(self, chat: int) -> None:
+        items = self.ig_pending_items()
+        if not items:
+            return self.say(chat, "✅ Усі шортси вже в Instagram (або ви їх пропустили).")
+        lines = [f"📸 <b>Не в Instagram: {len(items)}</b>",
+                 "⚠️ Якщо котрийсь ви вже виклали з телефона — натисніть під ним «✅ Опубліковано», інакше буде дубль.",
+                 "Повтор іде через API по одному відео (між ними — пауза, Meta не перевантажуємо).", ""]
+        for it in items[:30]:
+            r = it["results"]["instagram"]
+            how = "📱 надіслано вам, не відмічено" if r.get("status") == "manual" else "❌ " + esc(str(r.get("error") or
+                                                                                                    "помилка")[:60])
+            lines.append(f"#{it['id']} {esc(self._meta(it).yt_title[:45])} — {how}")
+        if len(items) > 30:
+            lines.append(f"… і ще {len(items) - 30}")
+        rows, row = [], []
+        for it in items[:30]:
+            row.append({"text": f"🔁 #{it['id']}", "callback_data": f"igretry:{it['id']}"})
+            if len(row) == 4:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+        rows.append([{"text": f"🔁 Повторити всі ({len(items)})", "callback_data": "igretryall:0"}])
+        self.say(chat, "\n".join(lines), reply_markup={"inline_keyboard": rows})
+
+    def _ig_queue_retry(self, item_id: int) -> bool:
+        """Поставити Instagram шортса в чергу повтору через API (по одному, як усе в Instagram). Ручне повідомлення
+        з відео прибираємо — далі все робить програма."""
+        item = self.db.get_item(item_id)
+        r = ((item or {}).get("results") or {}).get("instagram") or {}
+        if not item or r.get("status") not in self.IG_NOT_DONE:
+            return False
+        results = dict(item["results"])
+        results["instagram"] = {"status": "ig_wait", "after": "повтор", "since": now_ts(),
+                                "note": "у черзі на повтор через API"}
+        self.db.update_item(item_id, results=results)
+        self.db.event(item_id, "ig_retry_requested", {})
+        try:
+            for cid, v, t in json.loads(self.db.get(f"igman:{item_id}") or "[]"):
+                self._delete(cid, [v, t])
+        except (ValueError, TypeError):
+            pass
+        self.db.set(f"igman:{item_id}", None)
+        self.refresh(item_id)
+        return True
+
+    def ig_retry(self, chat: int, item_id: int, answer, all_items: bool = False) -> None:
+        ids = [it["id"] for it in self.ig_pending_items()] if all_items else [item_id]
+        done = [i for i in ids if self._ig_queue_retry(i)]
+        if not done:
+            return answer("Нічого повторювати — уже в Instagram або в роботі", True)
+        answer(f"🔁 У черзі на повтор: {len(done)} — по одному, через API")
+        log.info("Instagram: повтор через API на прохання — %s", ", ".join(f"#{i}" for i in done))
+        self._bg(lambda: self.app.publisher.finish_instagram(now_ts()))   # перший — одразу, решта — по черзі

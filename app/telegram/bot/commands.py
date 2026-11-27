@@ -213,6 +213,10 @@ class CommandsMixin:
                 return reply("⛔ Лише для адміністратора.", False)
             text, kb = self.stream_text()
             reply(text, kb=kb)
+        elif cmd == "/instagram":
+            if role != "admin":
+                return reply("⛔ Лише для адміністратора.", False)
+            self.ig_retry_list(chat)
         elif cmd == "/failed":
             self._bg(self.failed_list, chat)
         elif cmd == "/igcheck":

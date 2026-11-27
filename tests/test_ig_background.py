@@ -312,3 +312,46 @@ class RealInstagramFlowTest(IgFlowBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetryNotPublishedTest(IgFlowBase):
+    """«📸 Не в Instagram»: надіслане вручну (не відмічене ✅) — повтор через API по одному, без дубля на YouTube."""
+
+    def to_phone(self, *names):
+        ids = self.publish(*names)
+        self.later(9 * 60)                                                 # усі спроби → надіслано вам
+        for i in ids:
+            self.assertEqual(self.res(i)["status"], "manual")
+        return ids
+
+    def test_list_and_retry_all_sequential(self):
+        a, b = self.to_phone("a", "b")
+        bot = self.app.bot
+        self.assertEqual([it["id"] for it in bot.ig_pending_items()], [a, b])
+        uploads, yt = len(self.ig.uploads), self.yt.n
+        self.ig.default_inline = "ok"
+        answers = []
+        bot._bg = lambda fn, *args: fn(*args)
+        bot.ig_retry(42, 0, lambda *x: answers.append(x), all_items=True)
+        self.assertEqual(self.res(a)["status"], "ok")                      # перший — одразу
+        self.assertEqual(self.res(b)["status"], "ig_wait")                 # другий — чекає своєї черги
+        self.later(1)
+        self.assertEqual(self.res(b)["status"], "ok")
+        self.assertEqual(len(self.ig.uploads), uploads + 2)
+        self.assertEqual(self.yt.n, yt)                                    # YouTube вдруге не вантажимо
+        self.assertEqual(bot.ig_pending_items(), [])
+
+    def test_confirmed_not_listed_or_retried(self):
+        a, = self.to_phone("a")
+        self.app.bot.instagram_manual_done(42, a, True, lambda *x: None)   # «✅ Опубліковано» — більше не чіпаємо
+        self.assertEqual(self.app.bot.ig_pending_items(), [])
+        self.assertFalse(self.app.bot._ig_queue_retry(a))
+
+    def test_two_waiting_for_reupload_do_not_block_each_other(self):
+        a, b = self.publish("a", "b")
+        self.assertEqual((self.res(a)["status"], self.res(b)["status"]), ("ig_next", "ig_next"))
+        self.ig.default_inline = "ok"
+        self.later(35)
+        self.assertEqual(self.res(a)["status"], "ok")                      # раніше обидва «чекали» одне одного вічно
+        self.later(35)
+        self.assertEqual(self.res(b)["status"], "ok")
