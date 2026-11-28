@@ -91,6 +91,36 @@ class HighlightTest(FlowBase):
         self.assertEqual(item["status"], "posted")
         self.assertEqual(list(item["results"]), ["youtube"])
 
+    def cb(self, data):
+        self.app.bot.handle({"update_id": 1, "callback_query": {"id": "c", "data": data,
+                             "message": {"message_id": 999, "chat": {"id": 42}, "text": ""}}})
+
+    def test_highlights_button_list_and_publish_now(self):
+        self.make_short("a")
+        self.make_highlight("h1", age=200)
+        self.make_highlight("h2", age=100)
+        config.FAKE_NOW = self.ts(11, "08:00")
+        self.app.scheduler.scan()
+        self.say("🎞 Хайлайти")
+        text = self.app.bot.tg.sent[-1][1]
+        self.assertIn("Хайлайти: 2", text)
+        self.assertIn("Хайлайт h1", text)
+        self.assertNotIn("Титул a", text)
+        h2 = next(i for i in self.app.db.queue() if Path(i["mp4"]).stem == "h2")
+        self.cb(f"hlt:{h2['id']}")
+        self.assertIn("18:00", self.app.bot.tg.sent[-1][1] + str(self.app.bot.tg.sent[-1]))  # слоти хайлайтів
+        self.cb(f"hln:{h2['id']}")
+        for _ in range(4):    # хайлайт: назва / прев'ю, якщо програма питає
+            st = self.app.bot.dialog_get(42)
+            if not st:
+                break
+            self.say("-" if "прев" in self.app.bot.tg.sent[-1][1] else "Мій хайлайт")
+            if self.app.db.get_item(h2["id"])["status"] == "approved":
+                self.cb(f"tn:{h2['id']}")
+        item = self.app.db.get_item(h2["id"])
+        self.assertEqual(item["status"], "posted", self.app.bot.tg.sent[-3:])
+        self.assertEqual(list(item["results"]), ["youtube"])
+
     def test_thumbnail_from_chat(self):
         import shutil
         import subprocess

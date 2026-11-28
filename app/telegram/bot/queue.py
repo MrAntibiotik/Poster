@@ -223,7 +223,7 @@ class QueueMixin:
         if item["slot_at"] and not passed:  # минулий слот «залишити» не можна — це було б «зараз»
             rows.append([{"text": f"✅ Залишити: {fmt_when(self.cfg, item['slot_at'], now)}",
                           "callback_data": f"tk:{item_id}"}])
-        free = self.app.scheduler.future_slots(now, 8)
+        free = self.app.scheduler.future_slots(now, 8, item.get("kind") or "short")   # хайлайти — у своїх слотах
         btns = [{"text": fmt_when(self.cfg, ts, now), "callback_data": f"ts:{item_id}:{ts}"} for ts in free]
         rows += [btns[i:i + 2] for i in range(0, len(btns), 2)]
         extra = [{"text": "⌨️ Свій час", "callback_data": f"tc:{item_id}"}]
@@ -321,3 +321,48 @@ class QueueMixin:
             self.app.scheduler.release_slot(item_id)
             return self.app.publisher.start(item_id)  # підпис відео покаже «⏫ Публікується…» → «✅ Опубліковано»
         self.refresh(item_id, texts=dialog)
+
+    # ---------------- «🎞 Хайлайти»: черга хайлайтів і публікація раніше ----------------
+    def highlights_list(self, chat: int) -> None:
+        now = now_ts()
+        active = self.db.items("status IN ('notified','approved','publishing') AND kind='highlight'", order="slot_at")
+        plan = [(it, ts) for it, ts in self.app.scheduler.projection(now) if it.get("kind") == "highlight"]
+        if not active and not plan:
+            return self.say(chat, "🎞 Хайлайтів у черзі немає.")
+        names = {"notified": "⏳ чекає підтвердження", "approved": "👍 підтверджено", "publishing": "⏫ публікується"}
+        lines = [f"🎞 <b>Хайлайти: {len(active) + len(plan)}</b>"]
+        rows = []
+        for it in active:
+            when = fmt_when(self.cfg, it["slot_at"], now) if it["slot_at"] else ""
+            lines.append(f"▶️ #{it['id']} {esc(self._meta(it).yt_title[:50])} — {names[it['status']]} {when}")
+            if it["status"] != "publishing":
+                rows.append(self._hl_buttons(it["id"]))
+        for n, (it, ts) in enumerate(plan[:20], 1):
+            when = f" → <b>{fmt_when(self.cfg, ts, now)}</b>" if ts else " → час ще не призначено"
+            lines.append(f"{n}. #{it['id']} {esc(self._meta(it).yt_title[:50])}{when}")
+            rows.append(self._hl_buttons(it["id"]))
+        if len(plan) > 20:
+            lines.append(f"… і ще {len(plan) - 20}")
+        lines.append("\n⚡ — опублікувати зараз (на YouTube), 🕐 — обрати інший час.")
+        self.say(chat, "\n".join(lines), reply_markup={"inline_keyboard": rows})
+
+    @staticmethod
+    def _hl_buttons(item_id: int) -> list[dict]:
+        return [{"text": f"⚡ #{item_id} зараз", "callback_data": f"hln:{item_id}"},
+                {"text": f"🕐 #{item_id} час", "callback_data": f"hlt:{item_id}"}]
+
+    def highlight_button(self, chat: int, item_id: int, action: str, answer) -> None:
+        item = self.db.get_item(item_id)
+        if not item or item["status"] not in ("queued", "notified", "approved"):
+            return answer("Цей хайлайт уже публікується або опублікований", True)
+        if self.app.publisher.is_active(item_id):
+            return answer("Уже публікується…", True)
+        mode = "queue" if item["status"] == "queued" else "change"
+        st = {"item": item_id, "step": "time", "mode": mode}
+        self.dialog_set(chat, st)
+        if action == "hlt":
+            answer()
+            return self._ask_time(chat, item_id, dialog=False)
+        answer("⚡ Публікую зараз…")
+        log.info("#%s: хайлайт — опублікувати зараз (на прохання)", item_id)
+        self._apply_time(chat, item, st, "now")

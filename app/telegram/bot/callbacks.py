@@ -128,6 +128,10 @@ class CallbacksMixin:
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
             return self.instagram_send_now(chat, target, answer)
+        if action in ("hln", "hlt"):
+            if self.role(chat) != "admin":
+                return answer("⛔ Лише для адміністратора", True)
+            return self.highlight_button(chat, target, action, answer)
         if action in ("ttredo", "ttredoall"):
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
