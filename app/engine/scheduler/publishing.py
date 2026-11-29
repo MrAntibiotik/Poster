@@ -57,17 +57,11 @@ class PublishingMixin:
                 self.app.bot.send(f"🎮 Йде стрім — публікацію #{item['id']} відкладено, опублікую одразу після нього.")
                 continue
             if item["status"] == "approved":
-                late = now - s["slot_at"]
-                if late <= int(self.cfg["catchup_minutes"]) * 60:
-                    self.db.set_slot(s["slot_at"], state="done")
-                    log.info("Слот %s: публікую #%s", fmt_slot(self.cfg, s["slot_at"]), item["id"])
-                    self.app.publisher.start(item["id"])
-                else:  # ПК був вимкнений під час слоту — повертаємо на початок черги без штрафу
-                    self.db.set_slot(s["slot_at"], state="missed")
-                    self.db.update_item(item["id"], status="queued", qpos=self.db.first_qpos(), slot_at=None,
-                                        note="↩️ Слот минув, поки ПК був вимкнений — шортс повернуто на початок черги")
-                    self.app.bot.refresh(item["id"])
-                    self.db.update_item(item["id"], note=None)
+                # підтверджено, час настав або минув (навіть давно — ПК був вимкнений) — публікуємо зараз;
+                # кілька таких — по одному (черга публікацій)
+                self.db.set_slot(s["slot_at"], state="done")
+                log.info("Слот %s: публікую #%s", fmt_slot(self.cfg, s["slot_at"]), item["id"])
+                self.app.publisher.start(item["id"])
             elif item["status"] == "notified":
                 mode = self.cfg.get("on_missed_approval", "wait")
                 if mode == "auto":
@@ -86,6 +80,29 @@ class PublishingMixin:
                     self.skip(item)
             else:
                 self.db.set_slot(s["slot_at"], state="done")
+        self._publish_overdue_approved(now)
+
+    def _publish_overdue_approved(self, now: int) -> None:
+        """Підтверджене відео, чий час минув, а публікація так і не почалась (слот уже «використано», час змінено
+        тощо), — публікуємо зараз, по одному. Чекаємо лише «⏸ Пауза» на відео і стрім (якщо так налаштовано)."""
+        for item in self.db.items("status='approved' AND slot_at IS NOT NULL AND slot_at<=?", (now - 60,),
+                                  order="slot_at"):
+            if self.app.publisher.is_active(item["id"]) or self.db.get(f"held:{item['id']}"):
+                continue
+            slot = self.db.slot(item["slot_at"])
+            if slot and slot["item_id"] == item["id"] and slot["state"] in ("pending", "notified"):
+                continue   # звичайний шлях вище (цей самий тік)
+            if (self.cfg.get("power") or {}).get("hold_during_stream"):
+                why = self.stream_reason(now)
+                if why:
+                    if self.db.get(f"stream_told:{item['id']}") != "1":
+                        self.db.set(f"stream_told:{item['id']}", "1")
+                        log.info("#%s: час минув, але %s — публікую після стріму", item["id"], why)
+                    continue
+            if slot and slot["item_id"] == item["id"]:
+                self.db.set_slot(item["slot_at"], state="done")
+            log.info("#%s підтверджено, час %s минув — публікую зараз", item["id"], fmt_slot(self.cfg, item["slot_at"]))
+            self.app.publisher.start(item["id"])
 
     def skip(self, item: dict) -> None:
         skips = item["skips"] + 1

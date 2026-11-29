@@ -321,12 +321,22 @@ class FlowTest(FlowBase):
         it = self.app.db.items("status='notified'")[0]
         self.press(f"pub:{it['id']}", it)
         sch.tick(self.ts(11, "18:00"))  # ПК «спав» 5 годин
-        it = self.app.db.get_item(it["id"])
-        # без штрафу повернуто на початок черги і одразу призначено на найближчий слот 19:00
-        self.assertEqual((it["status"], it["skips"]), ("notified", 0))
-        self.assertEqual(it["slot_at"], self.ts(11, "19:00"))
-        self.assertEqual(self.app.db.slot(self.ts(11, "13:00"))["state"], "missed")
+        # підтверджено, час минув — публікуємо зараз (рішення користувача), а не назад у чергу
+        self.assertEqual(self.app.db.get_item(it["id"])["status"], "posted")
+        self.assertEqual(self.app.db.slot(self.ts(11, "13:00"))["state"], "done")
 
+    def test_overdue_approved_without_slot_row_published(self):
+        a = self.make_short("a")
+        b = self.make_short("b")
+        sch = self.app.scheduler
+        sch.tick(self.ts(11, "12:00"))
+        ids = []
+        for it in self.app.db.items("status IN ('notified','queued')", order="id"):
+            self.app.db.update_item(it["id"], status="approved", slot_at=self.ts(11, "11:00"))   # слот «загубився»
+            ids.append(it["id"])
+        sch.tick(self.ts(11, "12:01"))
+        self.assertEqual([self.app.db.get_item(i)["status"] for i in ids], ["posted"] * len(ids))   # по одному
+        self.assertTrue(a and b)
 
 if __name__ == "__main__":
     unittest.main()
