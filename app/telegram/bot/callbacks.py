@@ -90,7 +90,7 @@ class CallbacksMixin:
             try:
                 if action == "cx":
                     self.app.scheduler.cancel(target, by=chat)
-                    answer("🚫 Скасовано й прибрано з чату. Наступний шортс стає на цей слот. Повернути — панель → «Скасовані».", True)
+                    answer("🚫 Скасовано й прибрано з чату. Наступний шортс стає на цей слот. Повернути — кнопка «🚫 Скасовані».", True)
                 elif action == "cr":
                     self.app.scheduler.restore(target)
                     answer("↩️ Повернуто — перший у черзі", True)
@@ -128,6 +128,10 @@ class CallbacksMixin:
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
             return self.instagram_send_now(chat, target, answer)
+        if action == "cnr":
+            if self.role(chat) != "admin":
+                return answer("⛔ Лише для адміністратора", True)
+            return self.cancelled_restore(chat, target, answer)
         if action in ("hln", "hlt"):
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)

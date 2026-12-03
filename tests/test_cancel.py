@@ -54,6 +54,20 @@ class CancelTest(FlowBase):
         self.assertIn(str(self.cfg["paths"]["ready"]), a["mp4"])
         self.assertEqual(self.name(self.sch.projection()[0][0]), "a")  # перший у черзі
 
+    def test_cancelled_button_list_and_restore(self):
+        self.sch.tick(self.ts(11, "09:00"))
+        a = self.db.items("status='notified'")[0]
+        self.sch.cancel(a["id"])
+        self.app.bot.handle({"update_id": 2, "message": {"message_id": 71, "text": "🚫 Скасовані",
+                                                          "chat": {"id": 42, "type": "private"}}})
+        sent = self.app.bot.tg.sent[-1]
+        self.assertIn("Скасовані: 1", sent[1])
+        self.assertIn(f"cnr:{a['id']}", str(sent))
+        self.button(f"cnr:{a['id']}", a)
+        self.assertEqual(self.db.get_item(a["id"])["status"], "queued")
+        self.assertIn("повернуто", self.app.bot.tg.answers[-1])
+        self.assertEqual(self.name(self.sch.projection()[0][0]), "a")
+
     def test_cancel_from_queue_and_guards(self):
         self.sch.scan()
         c = [i for i in self.db.items("1") if self.name(i) == "c"][0]

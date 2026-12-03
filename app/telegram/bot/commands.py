@@ -213,6 +213,10 @@ class CommandsMixin:
                 return reply("⛔ Лише для адміністратора.", False)
             text, kb = self.stream_text()
             reply(text, kb=kb)
+        elif cmd == "/cancelled":
+            if role != "admin":
+                return reply("⛔ Лише для адміністратора.", False)
+            self.cancelled_list(chat)
         elif cmd == "/highlights":
             if role != "admin":
                 return reply("⛔ Лише для адміністратора.", False)

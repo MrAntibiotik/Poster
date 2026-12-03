@@ -166,7 +166,7 @@ class QueueMixin:
                 self.app.scheduler.cancel(target, by=chat)
             except ValueError as e:
                 return answer(str(e)[:190], True)
-            answer("🚫 Скасовано й прибрано з чату. Повернути — панель → «Скасовані».", True)
+            answer("🚫 Скасовано й прибрано з чату. Повернути — кнопка «🚫 Скасовані».", True)
             return self.cleanup(chat)
         answer()
 
@@ -366,3 +366,34 @@ class QueueMixin:
         answer("⚡ Публікую зараз…")
         log.info("#%s: хайлайт — опублікувати зараз (на прохання)", item_id)
         self._apply_time(chat, item, st, "now")
+
+    # ---------------- «🚫 Скасовані»: повернути помилково скасоване ----------------
+    def cancelled_list(self, chat: int) -> None:
+        items = [it for it in self.db.items("status='cancelled'", order="id DESC")
+                 if Path(it["mp4"]).exists() and it.get("note") not in ("повтор",)][:30]
+        if not items:
+            return self.say(chat, "🚫 Скасованих відео немає (або їхніх файлів уже немає в папці скасованих).")
+        lines = [f"🚫 <b>Скасовані: {len(items)}</b>", "↩️ — повернути: відео стане першим у черзі.", ""]
+        for it in items:
+            hl = "🎞 " if it.get("kind") == "highlight" else ""
+            lines.append(f"#{it['id']} {hl}{esc(self._meta(it).yt_title[:50])}")
+        rows, row = [], []
+        for it in items:
+            row.append({"text": f"↩️ #{it['id']}", "callback_data": f"cnr:{it['id']}"})
+            if len(row) == 4:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+        self.say(chat, "\n".join(lines), reply_markup={"inline_keyboard": rows})
+
+    def cancelled_restore(self, chat: int, item_id: int, answer) -> None:
+        try:
+            item = self.app.scheduler.restore(item_id)
+        except ValueError as e:
+            return answer(str(e)[:190], True)
+        plan = {it["id"]: ts for it, ts in self.app.scheduler.projection()}
+        when = fmt_when(self.cfg, plan[item_id]) if plan.get(item_id) else "—"
+        log.info("#%s: повернуто зі скасованих (з бота)", item_id)
+        answer(f"↩️ #{item_id} повернуто — перший у черзі → {when}", True)
+        self.refresh(item["id"])
