@@ -95,6 +95,67 @@ class YouTube(Platform):
         self.authorized_file.write_text(str(int(time.time())), encoding="utf-8")   # для нагадування на 6-й день
         print(f"Токен YouTube збережено: {self.token_file}")
 
+    # ---------- вхід з телефона (через бота) ----------
+    PHONE_REDIRECT = "http://localhost:8766/"
+
+    def phone_auth_begin(self) -> dict:
+        """Посилання на вхід у Google, яке можна відкрити з будь-якого пристрою. Google поверне на
+        http://localhost:8766/?code=… — на телефоні сторінка не відкриється, адресу надсилаєте боту."""
+        from google_auth_oauthlib.flow import Flow
+        flow = Flow.from_client_secrets_file(self.pcfg["client_secrets_file"], SCOPES,
+                                             redirect_uri=self.PHONE_REDIRECT)
+        url, state = flow.authorization_url(access_type="offline", prompt="consent")
+        return {"url": url, "state": state, "verifier": flow.code_verifier}
+
+    def phone_auth_finish(self, flow_data: dict, redirected: str) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        from google_auth_oauthlib.flow import Flow
+        q = parse_qs(urlparse(redirected.strip()).query)
+        code = (q.get("code") or [""])[0]
+        if not code:
+            raise PublishError("В адресі немає code= — скопіюйте адресу з рядка браузера повністю")
+        if q.get("state") and q["state"][0] != flow_data["state"]:
+            raise PublishError("Адреса від іншої спроби входу — натисніть «Авторизувати» ще раз")
+        flow = Flow.from_client_secrets_file(self.pcfg["client_secrets_file"], SCOPES,
+                                             redirect_uri=self.PHONE_REDIRECT, state=flow_data["state"],
+                                             code_verifier=flow_data["verifier"])
+        try:
+            flow.fetch_token(code=code)
+        except Exception as e:  # noqa: BLE001
+            raise PublishError(f"Google не видав токен: {e}") from e
+        self.tokens_dir.mkdir(parents=True, exist_ok=True)
+        self.token_file.write_text(flow.credentials.to_json(), encoding="utf-8")
+        self.authorized_file.write_text(str(int(time.time())), encoding="utf-8")
+
+    def phone_auth_listen(self, timeout: int = 600) -> str | None:
+        """Якщо посилання відкрили на цьому ПК — Google повернеться сюди сам: ловимо адресу (без копіювання)."""
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        got: dict = {}
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                got["path"] = self.path
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write("<h2>Готово! YouTube підключено — вкладку можна закрити.</h2>".encode())
+
+            def log_message(self, *a):
+                pass
+        try:
+            srv = HTTPServer(("127.0.0.1", 8766), H)
+        except OSError:
+            return None
+        srv.timeout = 5
+        deadline = time.time() + timeout
+        try:
+            while "path" not in got and time.time() < deadline:
+                srv.handle_request()
+        finally:
+            srv.server_close()
+        return got.get("path")
+
     def _creds(self):
         from google.auth.exceptions import RefreshError
         from google.auth.transport.requests import Request

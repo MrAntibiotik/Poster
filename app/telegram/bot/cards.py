@@ -72,9 +72,16 @@ class CardsMixin:
             return
         self.db.set(k, now_ts())
         hint = self.app.platforms[key].reauth_hint if key in self.app.platforms else f"python poster.py auth {key}"
-        self.send(keep=f"reauth_{key}", text=f"🔑 <b>Потрібна повторна авторизація: {NAMES[key]}</b>\n"
-                  f"Причина: {esc(reason[:300])}\n\nНа ПК: панель керування → {NAMES[key]} → «Авторизувати»\n"
-                  f"або команда <code>{esc(hint)}</code>", html_mode=True)
+        text = (f"🔑 <b>Потрібна повторна авторизація: {NAMES[key]}</b>\n"
+                f"Причина: {esc(reason[:300])}\n\nНа ПК: панель керування → {NAMES[key]} → «Авторизувати»\n"
+                f"або команда <code>{esc(hint)}</code>")
+        if key == "youtube":   # з телефона — кнопкою тут
+            text += "\n\n📱 Або прямо тут: «🔑 Авторизувати YouTube»"
+            for cid in self.admins():
+                self.say(cid, text, reply_markup={"inline_keyboard": [[
+                    {"text": "🔑 Авторизувати YouTube", "callback_data": "ytauth:0"}]]}, keep=f"reauth_{key}")
+            return
+        self.send(keep=f"reauth_{key}", text=text, html_mode=True)
 
     # ================= сповіщення про шортс =================
     def _meta(self, item: dict) -> PostMeta:

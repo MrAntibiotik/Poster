@@ -35,9 +35,10 @@ from .commands import CommandsMixin
 from .panel import PanelMixin
 from .versions import VersionsMixin
 from .igmanual import IgManualMixin
+from .ytauth import YtAuthMixin
 
 
-class Bot(BaseMixin, ChatMixin, CardsMixin, QueueMixin, DialogMixin, FailedMixin, InfoMixin, CallbacksMixin, CommandsMixin, PanelMixin, VersionsMixin, IgManualMixin):
+class Bot(BaseMixin, ChatMixin, CardsMixin, QueueMixin, DialogMixin, FailedMixin, InfoMixin, CallbacksMixin, CommandsMixin, PanelMixin, VersionsMixin, IgManualMixin, YtAuthMixin):
     pass
 
 

@@ -40,6 +40,9 @@ class CommandsMixin:
             return self.command(cmd, args, chat, role)
         if role != "admin":
             return self.say(chat, HELP_VIEWER, reply_markup=self.reply_keyboard(chat))
+        if self.yt_auth_pending(text):   # адреса з браузера після входу в Google
+            self._track(chat, m.get("message_id"))
+            return self.yt_auth_finish(chat, text)
         if self.dialog_get(chat) or self.db.get(f"await_title:{chat}"):
             self._track(chat, m.get("message_id"))
         if self.dialog_get(chat):
@@ -213,6 +216,10 @@ class CommandsMixin:
                 return reply("⛔ Лише для адміністратора.", False)
             text, kb = self.stream_text()
             reply(text, kb=kb)
+        elif cmd == "/ytauth":
+            if role != "admin":
+                return reply("⛔ Лише для адміністратора.", False)
+            self.yt_auth_start(chat)
         elif cmd == "/cancelled":
             if role != "admin":
                 return reply("⛔ Лише для адміністратора.", False)

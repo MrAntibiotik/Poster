@@ -170,7 +170,12 @@ class PeriodicMixin:
                     out[key] = f"⚠️ {warn}"
                     if self.db.get(f"warn_{key}") != local_dt(self.cfg, now_ts()).strftime("%Y-%m-%d"):
                         self.db.set(f"warn_{key}", local_dt(self.cfg, now_ts()).strftime("%Y-%m-%d"))
-                        self.app.bot.send(warn)
+                        if key == "youtube" and hasattr(self.app.bot, "admins"):   # підключити з телефона — кнопкою
+                            for cid in self.app.bot.admins():
+                                self.app.bot.say(cid, warn + "\n\n📱 Або прямо тут:", html_mode=False, reply_markup={
+                                    "inline_keyboard": [[{"text": "🔑 Авторизувати YouTube", "callback_data": "ytauth:0"}]]})
+                        else:
+                            self.app.bot.send(warn)
             except TokenExpired as e:
                 out[key] = f"🔑 потрібна авторизація: {e}"
                 self.app.bot.notify_reauth(key, str(e))
