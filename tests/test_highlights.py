@@ -103,7 +103,7 @@ class HighlightTest(FlowBase):
         self.app.scheduler.scan()
         self.say("🎞 Хайлайти")
         text = self.app.bot.tg.sent[-1][1]
-        self.assertIn("Хайлайти: 2", text)
+        self.assertIn("Хайлайти в черзі: 2", text)
         self.assertIn("Хайлайт h1", text)
         self.assertNotIn("Титул a", text)
         h2 = next(i for i in self.app.db.queue() if Path(i["mp4"]).stem == "h2")
@@ -119,6 +119,32 @@ class HighlightTest(FlowBase):
                 self.cb(f"tn:{h2['id']}")
         item = self.app.db.get_item(h2["id"])
         self.assertEqual(item["status"], "posted", self.app.bot.tg.sent[-3:])
+        self.assertEqual(list(item["results"]), ["youtube"])
+
+    def test_published_highlight_repeat_on_youtube(self):
+        self.make_highlight("h1")
+        config.FAKE_NOW = self.ts(11, "08:00")
+        self.app.scheduler.scan()
+        h = self.app.db.queue()[0]
+        self.cb(f"hln:{h['id']}")
+        for _ in range(4):
+            if not self.app.bot.dialog_get(42):
+                break
+            self.say("-" if "прев" in self.app.bot.tg.sent[-1][1] else "Мій хайлайт")
+            if self.app.db.get_item(h["id"])["status"] == "approved":
+                self.cb(f"tn:{h['id']}")
+        first = self.app.db.get_item(h["id"])["results"]["youtube"]["id"]
+        pubs = lambda: len(self.app.db.q("SELECT 1 FROM events WHERE item_id=? AND kind='published'", (h["id"],)))  # noqa: E731
+        self.assertEqual(pubs(), 1)
+        self.say("🎞 Хайлайти")
+        self.assertIn(f"hlr:{h['id']}", str(self.app.bot.tg.sent[-1]))
+        self.cb(f"hlr:{h['id']}")
+        self.assertIn("друге відео", self.app.bot.tg.sent[-1][1])          # спершу питаємо
+        self.assertEqual(self.app.db.get_item(h["id"])["results"]["youtube"]["id"], first)
+        self.cb(f"hlry:{h['id']}")
+        item = self.app.db.get_item(h["id"])
+        self.assertEqual(item["status"], "posted")
+        self.assertEqual(pubs(), 2)                                            # завантажено ще раз
         self.assertEqual(list(item["results"]), ["youtube"])
 
     def test_thumbnail_from_chat(self):

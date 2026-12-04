@@ -132,7 +132,7 @@ class CallbacksMixin:
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
             return self.cancelled_restore(chat, target, answer)
-        if action in ("hln", "hlt"):
+        if action in ("hln", "hlt", "hlr", "hlry"):
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
             return self.highlight_button(chat, target, action, answer)

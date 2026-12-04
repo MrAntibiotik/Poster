@@ -327,10 +327,11 @@ class QueueMixin:
         now = now_ts()
         active = self.db.items("status IN ('notified','approved','publishing') AND kind='highlight'", order="slot_at")
         plan = [(it, ts) for it, ts in self.app.scheduler.projection(now) if it.get("kind") == "highlight"]
-        if not active and not plan:
-            return self.say(chat, "🎞 Хайлайтів у черзі немає.")
+        done = self.db.items("status IN ('posted','failed') AND kind='highlight'", order="COALESCE(posted_at, 0) DESC, id DESC")[:10]
+        if not active and not plan and not done:
+            return self.say(chat, "🎞 Хайлайтів немає.")
         names = {"notified": "⏳ чекає підтвердження", "approved": "👍 підтверджено", "publishing": "⏫ публікується"}
-        lines = [f"🎞 <b>Хайлайти: {len(active) + len(plan)}</b>"]
+        lines = [f"🎞 <b>Хайлайти в черзі: {len(active) + len(plan)}</b>"]
         rows = []
         for it in active:
             when = fmt_when(self.cfg, it["slot_at"], now) if it["slot_at"] else ""
@@ -343,6 +344,15 @@ class QueueMixin:
             rows.append(self._hl_buttons(it["id"]))
         if len(plan) > 20:
             lines.append(f"… і ще {len(plan) - 20}")
+        if done:
+            lines.append("\n<b>Опубліковані</b> (🔁 — завантажити на YouTube ще раз):")
+            for it in done:
+                yt = (it.get("results") or {}).get("youtube") or {}
+                mark = "✅" if yt.get("status") == "ok" else "❌"
+                when = fmt_slot(self.cfg, it["posted_at"], now) if it.get("posted_at") else ""
+                lines.append(f"{mark} #{it['id']} {esc(self._meta(it).yt_title[:45])} {when}")
+            rows += [[{"text": f"🔁 #{it['id']}", "callback_data": f"hlr:{it['id']}"} for it in done[i:i + 4]]
+                     for i in range(0, len(done), 4)]
         lines.append("\n⚡ — опублікувати зараз (на YouTube), 🕐 — обрати інший час.")
         self.say(chat, "\n".join(lines), reply_markup={"inline_keyboard": rows})
 
@@ -353,6 +363,8 @@ class QueueMixin:
 
     def highlight_button(self, chat: int, item_id: int, action: str, answer) -> None:
         item = self.db.get_item(item_id)
+        if action in ("hlr", "hlry"):
+            return self._highlight_repeat(chat, item, action, answer)
         if not item or item["status"] not in ("queued", "notified", "approved"):
             return answer("Цей хайлайт уже публікується або опублікований", True)
         if self.app.publisher.is_active(item_id):
@@ -397,3 +409,29 @@ class QueueMixin:
         log.info("#%s: повернуто зі скасованих (з бота)", item_id)
         answer(f"↩️ #{item_id} повернуто — перший у черзі → {when}", True)
         self.refresh(item["id"])
+
+    def _highlight_repeat(self, chat: int, item: dict | None, action: str, answer) -> None:
+        """Опублікований хайлайт — ще раз на YouTube (друге відео; старе за потреби видаліть у YouTube Studio)."""
+        if not item or item["status"] not in ("posted", "failed") or item.get("kind") != "highlight":
+            return answer("Цей хайлайт ще не опублікований або вже публікується", True)
+        if self.app.publisher.is_active(item["id"]):
+            return answer("Уже публікується…", True)
+        if not Path(item["mp4"]).exists():
+            return answer("Файлу хайлайта вже немає на місці", True)
+        yt = (item.get("results") or {}).get("youtube") or {}
+        if action == "hlr" and yt.get("status") == "ok":
+            answer()
+            return self.tmp(chat, f"🔁 <b>Хайлайт #{item['id']} уже є на YouTube</b>"
+                                  + (f": {esc(yt.get('url') or '')}" if yt.get("url") else "")
+                                  + "\nЗавантажити ще раз? Буде <b>друге відео</b> — старе за потреби видаліть у YouTube Studio.",
+                            reply_markup={"inline_keyboard": [[
+                                {"text": "🔁 Так, завантажити ще раз", "callback_data": f"hlry:{item['id']}"},
+                                {"text": "❌ Ні", "callback_data": "noop:0"}]]})
+        results = dict(item.get("results") or {})
+        results.pop("youtube", None)
+        self.db.update_item(item["id"], results=results)
+        self.db.event(item["id"], "highlight_repeat", {"by": chat, "prev": yt.get("url")})
+        log.info("#%s: хайлайт — ще раз на YouTube (на прохання)", item["id"])
+        answer("🔁 Завантажую на YouTube ще раз…")
+        self.cleanup(chat)
+        self.app.publisher.start(item["id"])
