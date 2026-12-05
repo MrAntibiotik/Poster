@@ -1,4 +1,48 @@
-# Poster — правила проєкту
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# Poster — автопублікація шортсів (YouTube, Instagram, Facebook, TikTok) з Telegram-ботом і веб-панеллю
+
+## Команди
+
+- Перевірка перед пушем: `python -m pyflakes app tests` і `python -m unittest discover -s tests -q` (усі ~330 тестів, ~1,5 хв).
+- Один тест: `python -m unittest tests.test_tiktok_backfill.BackfillTest.test_rate_limit_pauses` (модуль / клас / метод).
+- Запуск: `python poster.py [--config channels/main/config.json] run` (також `check`, `queue`, `auth youtube|tiktok|meta`,
+  `test-slot N`, `mode test|live`, `tg-test`, `panel`); панель — `python panel.py`. На Windows користувача — `menu.bat` / `.bat`-файли.
+- Реліз: див. «Інше» нижче (`VERSION` у кореневому `config.py`, `CHANGELOG.md`, `python tools/make_releases.py`).
+  Інші сесії теж пушать у `main` — перед пушем `git pull --rebase`; конфлікт у `VERSION`/`CHANGELOG`/`releases.json` —
+  взяти їхні, дати своїй версії наступний номер і перегенерувати `releases.json`.
+
+## Архітектура (загальна картина)
+
+- `poster.py` → `app/cli.py` → `app.engine.runtime.App`: один процес на канал. `App` має `cfg`, `db`
+  (`app/core/db.py`, SQLite `data/poster.sqlite3`: `items` з `results` JSON по платформах, `slots`, `events`, `history`, kv
+  через `db.get/set`), `platforms` (`app/platforms/*`, спільна база `base.py`: `Platform`, `PublishError`, `RateLimited`,
+  `TokenExpired`, `StillProcessing`, `ContainerFailed`), `publisher`, `scheduler`, `bot`.
+- `app/engine/scheduler/` — міксини одного `Scheduler`; `base.tick(now)` раз на хвилину: скан папки `ready/` (`scan.py`),
+  слоти й черга (`slots.py`, `projection()` дає час кожному відео; шортси і хайлайти — окремі «лінії» `lane`),
+  сповіщення/підтвердження/публікація за слотом (`publishing.py`), періодичне (звіти, перевірка доступів — `periodic.py`),
+  сон ПК і стрім (`power.py`), автооновлення (`updates.py`). Звідти ж — фонове `publisher.finish_instagram` і `tiktok_backfill`.
+- `app/engine/publisher.py` — строго один шортс за раз (`start` → черга `waiting` → `run`): по кожній платформі з
+  `targets(item)`, пропускаючи вже `DONE`; результат кожної — `results[platform]` зі `status`
+  (`ok`/`error`/`manual`/`skipped`/`processing`/`ig_wait`/`ig_next`/`redo`). Кожна спроба → `history.record`.
+- Метадані: `app/core/meta.py` (`load_meta` з `*.json` поруч із mp4, `apply_always_hashtags`, підписи для кожної платформи),
+  відео/копії — `app/core/media.py` (ffmpeg/ffprobe), назви від ШІ — `app/core/ai.py`.
+- Telegram: `app/telegram/bot/` — клас `Bot` збирається з міксинів (`__init__.py`); кнопки нижньої клавіатури — `BTN` у
+  `common.py` (зміна клавіатури → підняти `KBD_VERSION`), рядки клавіатури — `base.reply_keyboard`, команди —
+  `commands.py`, inline-кнопки — `callbacks.py` (`action:id`). Нова кнопка = BTN + COMMANDS + рядок у `reply_keyboard`
+  + гілка в `commands.py`/`callbacks.py` (лише admin).
+- Веб-панель: `app/web/panel/` (`server.py` маршрути `/api/...`, `common.FIELDS` — які ключі конфігу редагуються і їх тип,
+  `state.py` — що віддається сторінці) + `app/web/static/index.html`/`panel.js`. Новий ключ конфігу — типове значення в
+  `DEFAULTS` (`app/core/config.py`) + `FIELDS` + поле в `index.html`.
+- Канали: `channels/main`, `channels/en` (`app/core/layout.py`, `app/channels/`) — свої конфіг, токени, база; код спільний.
+- Оновлення в користувача: `app/system/updater.py` тягне `main` з GitHub; відкат — за `releases.json`.
+- Тести: `tests/test_flow.FlowBase` — справжні `App` + `Bot` з фейковим Telegram (`FakeTG`), `publisher.sync = True`,
+  час через `config.FAKE_NOW`, `make_short()`; платформи підміняються фейками (`app.platforms = {...}`).
+  HTTP-моки платформ — `tests/test_platforms.py`.
+
+## Правила проєкту
 
 ## ❗ Головне: мінімум запитів до Instagram і Facebook (Meta Graph API)
 
