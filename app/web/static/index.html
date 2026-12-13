@@ -467,14 +467,15 @@
         тож можна повернутись на будь-яку. Після відкату автооновлення стає на паузу — «⬆️ Оновити зараз» поверне останню версію.</p>
       <div class="row"><button class="btn" id="bVersions">Показати версії</button></div>
       <div id="verList"></div>
-      <h3>Доступ до приватного репозиторію</h3>
-      <p class="small">Репозиторій приватний, тож потрібен токен GitHub лише на читання:</p>
+      <h3>Токен GitHub (зараз не потрібен)</h3>
+      <p class="small">Репозиторій публічний — оновлення працюють без токена. Якщо колись знову стане приватним — потрібен токен лише на читання.
+        Збережений старий токен можна прибрати: впишіть <b>-</b> і «Зберегти токен».</p>
       <ol class="steps small">
         <li>Відкрийте <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>.</li>
         <li>Назва — <b>poster-update</b>, термін — до року. <b>Repository access</b> → Only select repositories → <b>poster</b>.</li>
         <li><b>Permissions</b> → Repository permissions → <b>Contents: Read-only</b> (більше нічого). Generate token, скопіюйте сюди.</li></ol>
       <label class="f">Токен GitHub</label>
-      <div class="pw"><input type="password" data-secret="GITHUB_TOKEN" autocomplete="off"><button class="btn" data-toggle-pw>👁</button></div>
+      <div class="pw"><input type="password" data-secret="GITHUB_TOKEN" autocomplete="off" placeholder="не потрібен (репозиторій публічний); «-» — прибрати"><button class="btn" data-toggle-pw>👁</button></div>
       <div class="row" style="margin-top:10px"><button class="btn primary" data-save-secrets="upd">Зберегти токен</button></div>
     </div>
   </section>

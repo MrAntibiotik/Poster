@@ -66,6 +66,22 @@ class UpdaterTest(unittest.TestCase):
         with self.assertRaisesRegex(updater.UpdateError, "приватний"):
             updater.check(self.cfg)
 
+    def test_bad_token_public_repo_works_without_it(self):
+        calls = []
+
+        def get(url, **kw):
+            auth = kw["headers"].get("Authorization")
+            calls.append(auth)
+            if auth:
+                return Resp(401, "Bad credentials")
+            return Resp(200, 'VERSION = "2099.01.01-1"\n')
+        updater.requests.get = get
+        self.assertTrue(updater.check(self.cfg)["newer"])                 # прострочений токен не ламає оновлення
+        self.assertEqual(calls, ["Bearer T", None])
+        updater.requests.get = lambda url, **kw: Resp(401, "Bad credentials")
+        with self.assertRaisesRegex(updater.UpdateError, "відхилив токен"):   # приватний — пояснення як раніше
+            updater.check(self.cfg)
+
     def test_apply_keeps_user_files(self):
         updater.requests.get = lambda url, **kw: Resp(200, content=make_zip("2099.01.01-1"))
         new = updater.apply(self.cfg, root=self.root)

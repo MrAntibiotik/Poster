@@ -53,7 +53,7 @@ class SettingsMixin:
         self.reload()  # бот підхопить зміни сам протягом ~15 с, перезапуск не потрібен
 
     def save_secrets(self, values: dict) -> None:
-        from dotenv import set_key
+        from dotenv import set_key, unset_key
 
         env = self.cfg["env_path"]
         if not os.path.exists(env):
@@ -63,6 +63,10 @@ class SettingsMixin:
                 continue
             value = str(value).strip()
             if not value:
+                continue
+            if value == "-":          # «-» — прибрати збережений ключ (напр. прострочений токен GitHub)
+                unset_key(env, name)
+                os.environ.pop(name, None)
                 continue
             if name == "TELEGRAM_CHAT_ID":
                 ids = re.findall(r"-?\d+", value)

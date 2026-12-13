@@ -63,6 +63,20 @@ def _conf(cfg: dict) -> tuple[str, str, dict]:
     return repo, branch, headers
 
 
+def _get(url: str, headers: dict, **kw) -> requests.Response:
+    """GET до GitHub. Токен відхилено (401/403), а репозиторій публічний — пробуємо ще раз без токена:
+    прострочений токен не повинен ламати оновлення."""
+    r = requests.get(url, headers=headers, **kw)
+    if r.status_code in (401, 403) and "Authorization" in headers:
+        plain = {k: v for k, v in headers.items() if k != "Authorization"}
+        r2 = requests.get(url, headers=plain, **kw)
+        if r2.status_code == 200:
+            log.warning("GitHub відхилив токен — оновлююсь без нього (репозиторій публічний). "
+                        "Токен можна прибрати: панель → «🔄 Оновлення» → поле токена → «-» → Зберегти")
+            return r2
+    return r
+
+
 def _explain(r: requests.Response, token: bool) -> str:
     if r.status_code in (401, 403) and token:
         return "GitHub відхилив токен (прострочений або без доступу до репозиторію)"
@@ -75,7 +89,7 @@ def _explain(r: requests.Response, token: bool) -> str:
 def remote_version(cfg: dict) -> str:
     repo, branch, headers = _conf(cfg)
     try:
-        r = requests.get(f"{API}/repos/{repo}/contents/config.py", params={"ref": branch},
+        r = _get(f"{API}/repos/{repo}/contents/config.py", params={"ref": branch},
                          headers={**headers, "Accept": "application/vnd.github.raw"}, timeout=20)
     except requests.RequestException as e:
         raise UpdateError(f"немає зв'язку з GitHub: {e}") from e
@@ -242,7 +256,7 @@ def _download(cfg: dict, ref: str | None = None) -> tuple[str, dict[str, bytes]]
     """Архів гілки (або тегу ref) з GitHub → (версія, {шлях: вміст}) без захищених файлів."""
     repo, branch, headers = _conf(cfg)
     try:
-        r = requests.get(f"{API}/repos/{repo}/zipball/{ref or branch}", headers=headers, timeout=120)
+        r = _get(f"{API}/repos/{repo}/zipball/{ref or branch}", headers=headers, timeout=120)
     except requests.RequestException as e:
         raise UpdateError(f"не вдалося завантажити оновлення: {e}") from e
     if r.status_code == 404 and ref:
@@ -304,7 +318,7 @@ def remote_releases(cfg: dict) -> dict[str, str]:
     """releases.json з GitHub: {версія: коміт} — усі версії, на які можна перейти."""
     repo, branch, headers = _conf(cfg)
     try:
-        r = requests.get(f"{API}/repos/{repo}/contents/releases.json", params={"ref": branch},
+        r = _get(f"{API}/repos/{repo}/contents/releases.json", params={"ref": branch},
                          headers={**headers, "Accept": "application/vnd.github.raw"}, timeout=20)
     except requests.RequestException as e:
         raise UpdateError(f"немає зв'язку з GitHub: {e}") from e
