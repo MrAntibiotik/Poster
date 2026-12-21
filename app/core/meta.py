@@ -199,6 +199,29 @@ def ensure_stat(title: str, stat: tuple[str, int] | None, lang: str = "uk") -> s
     return f"{head} — {title}"[:100] if (title or "").strip() else head
 
 
+def battle_tank(mp4) -> str:
+    """Назва танка з «<відео>.battle.json», який Різак кладе поруч із шортсом ({"tank": "Victorious", ...}); інакше ""."""
+    try:
+        data = read_json(Path(mp4).with_suffix(".battle.json"))
+    except (OSError, ValueError):
+        return ""
+    tank = re.sub(r"\s+", " ", str((data or {}).get("tank") or "")).strip()
+    return tank[:40]
+
+
+def battle_head(stat: tuple[str, int], tank: str, lang: str = "uk") -> str:
+    """«Victorious — 6 133 шкоди»: танк і що зроблено (без танка — лише число)."""
+    return f"{tank} — {stat_text(stat, lang)}" if tank else stat_text(stat, lang)
+
+
+def ensure_battle(title: str, stat: tuple[str, int] | None, tank: str, lang: str = "uk") -> str:
+    """Назва обов'язково з числом і (якщо відомо) танком: «Victorious — 6 133 шкоди — …»."""
+    title = ensure_stat(title, stat, lang)
+    if tank and stat and tank.casefold() not in (title or "").casefold():
+        title = f"{tank} — {title}"
+    return title[:100]
+
+
 def game_hashtags(cfg: dict, game: str) -> list[str]:
     table = (cfg.get("auto_meta") or {}).get("hashtags") or {}
     for key, tags in table.items():
@@ -210,7 +233,10 @@ def game_hashtags(cfg: dict, game: str) -> list[str]:
 def auto_meta_json(mp4: Path, game: str, cfg: dict) -> dict:
     """json для відео, у якого його немає (замість generate_meta.py)."""
     title = title_from_filename(mp4.stem, game, str((cfg.get("auto_meta") or {}).get("default_title") or ""))
-    title = ensure_stat(title, battle_stat(mp4.stem), title_lang(cfg))     # кількість шкоди/засвіту — у назві
+    stat, tank = battle_stat(mp4.stem), battle_tank(mp4)
+    if stat and tank:
+        title = battle_head(stat, tank, title_lang(cfg))                  # «Victorious — 6 133 шкоди»
+    title = ensure_stat(title, stat, title_lang(cfg))                     # кількість шкоди/засвіту — у назві
     tags = game_hashtags(cfg, game)
     line = " ".join(tags)
     return {

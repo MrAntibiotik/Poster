@@ -15,7 +15,8 @@ from pathlib import Path
 import requests
 
 from app.core import media
-from app.core.meta import _hashtags, battle_stat, ensure_stat, game_hashtags, read_json, stat_text, write_json
+from app.core.meta import (_hashtags, battle_head, battle_stat, battle_tank, ensure_battle, game_hashtags, read_json,
+                           stat_text, write_json)
 
 log = logging.getLogger("ai")
 
@@ -162,7 +163,13 @@ def generate(cfg: dict, mp4: str | Path, game: str = "") -> dict:
     n_tags = int(s.get("hashtags_count") or 5)
     frames = extract_frames(mp4, cfg, int(s.get("frames") or 4))
     parts = [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(f).decode()}} for f in frames]
-    parts.append({"text": build_prompt(cfg, game, Path(mp4).stem, n_tags, bool(frames))})
+    prompt = build_prompt(cfg, game, Path(mp4).stem, n_tags, bool(frames))
+    stat, tank = battle_stat(Path(mp4).stem), battle_tank(mp4)
+    if stat and tank:       # назва починається з танка й того, що зроблено: «Victorious — 6 133 шкоди»
+        head = battle_head(stat, tank, language(cfg))
+        prompt += (f"\n\nThe title MUST start exactly with: «{head}»" if language(cfg) == "en"
+                   else f"\n\nНазва ОБОВ'ЯЗКОВО починається саме так: «{head}»")
+    parts.append({"text": prompt})
     body = {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA,
@@ -198,7 +205,7 @@ def generate(cfg: dict, mp4: str | Path, game: str = "") -> dict:
             "content-type", "").startswith("application/json") else None
         raise AIError(f"Не вдалося розібрати відповідь Gemini{' (' + reason + ')' if reason else ''}") from e
     out = normalize(result, cfg, game, n_tags)
-    out["title"] = ensure_stat(out["title"], battle_stat(Path(mp4).stem), language(cfg))   # число — завжди в назві
+    out["title"] = ensure_battle(out["title"], stat, tank, language(cfg))   # число (і танк) — завжди в назві
     log.info("ШІ: «%s» %s", out["title"], " ".join(out["hashtags"]))
     return out
 
