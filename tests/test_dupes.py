@@ -15,6 +15,10 @@ from tests.test_flow import FlowBase  # noqa: E402
 
 
 class DupesTest(FlowBase):
+    def setUp(self):
+        super().setUp()
+        self.app.cfg["min_battle_value"] = 0   # межа «бій від 5000» — окремо, у test_battle_filter
+
     def post(self, name):
         """Шортс пройшов увесь шлях: черга → опубліковано (файли в posted/)."""
         self.make_short(name)

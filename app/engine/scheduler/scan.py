@@ -7,11 +7,13 @@ from app.core.config import fmt_when
 from app.core.config import highlights_on
 from app.core.config import now_ts
 from app.core.meta import auto_meta_json
+from app.core.meta import battle_stat
 from app.core.meta import highlight_meta_json
 from app.core.meta import json_status
 from app.core.meta import read_json
 from app.core.meta import write_json
 from pathlib import Path
+from app.engine.publisher import DONE
 from .common import (
     find_videos,
     game_of,
@@ -45,6 +47,7 @@ class ScanMixin:
             ready.mkdir(parents=True, exist_ok=True)
             return []
         self.prune_queue(ready)
+        self.apply_battle_filter()
         for it in self.db.items("status='queued'"):  # старі записи з «грою» на кшталт battle_02_dmg_5004
             if it["game"] and is_auto_folder(it["game"]):
                 self.db.update_item(it["id"], game=game_of(Path(it["mp4"]), ready))
@@ -104,6 +107,12 @@ class ScanMixin:
                 continue
             disabled = [p for p in ("tiktok", "instagram", "facebook")] if kind == "highlight" else None
             item_id = self.db.add_item(path, js, game, kind=kind, disabled=disabled)
+            if item_id and kind == "short" and self.weak_battle(path):   # слабкий бій — не в чергу і не на погодження
+                why = self.weak_battle(path)
+                self.db.update_item(item_id, status="hidden", note=why)
+                self.db.event(item_id, "hidden", {"file": Path(path).name, "reason": why})
+                log.info("#%s сховано (%s): %s", item_id, why, path)
+                continue
             if item_id:
                 fp = dupes.fingerprint(path)
                 self.db.x("UPDATE items SET fp=? WHERE id=?", (fp, item_id))
@@ -131,6 +140,68 @@ class ScanMixin:
             else:
                 self.announce_queued(added)
         return added
+
+    def min_battle(self) -> int:
+        try:
+            return max(0, int(self.cfg.get("min_battle_value") or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def weak_battle(self, mp4: str) -> str:
+        """Шортс бою, слабшого за min_battle_value (шкода / засвіт з імені файлу від Різака), — причина; інакше "".
+        Відео без цифр у назві (не від Різака) не чіпаються."""
+        lim = self.min_battle()
+        stat = battle_stat(Path(mp4).stem) if lim else None
+        if stat and stat[1] < lim:
+            return f"бій {stat[1]} < {lim}"
+        return ""
+
+    def _release(self, item: dict) -> None:
+        """Звільнити слот відео: воно більше не публікується в ньому."""
+        self.db.x("DELETE FROM slots WHERE state='retry' AND item_id=?", (item["id"],))
+        self.db.x("UPDATE slots SET state='pending', item_id=NULL WHERE item_id=?", (item["id"],))
+        if hasattr(self.app.bot, "remove_item_msgs"):
+            self.app.bot.remove_item_msgs(item["id"])
+
+    def apply_battle_filter(self) -> None:
+        """Межа «бій від N» (min_battle_value, основний канал):
+        • слабкі бої в черзі / на погодженні / підтверджені — сховати (status hidden, файли не чіпаються);
+        • сховані, що тепер проходять межу (її знизили), — назад у чергу;
+        • ОДИН РАЗ (рішення користувача 21.12): підтверджені, але ще не опубліковані в YouTube чи Instagram —
+          знову на погодження."""
+        lim = self.min_battle()
+        busy = self.app.publisher.is_active
+        for it in self.db.items("status IN ('queued','notified','approved','failed') AND kind='short'"):
+            why = self.weak_battle(it["mp4"])
+            if not why or busy(it["id"]):
+                continue
+            self._release(it)
+            self.db.update_item(it["id"], status="hidden", note=why, slot_at=None)
+            self.db.event(it["id"], "hidden", {"file": Path(it["mp4"]).name, "reason": why, "was": it["status"]})
+            log.info("#%s сховано (%s)", it["id"], why)
+        for it in self.db.items("status='hidden'"):
+            if not self.weak_battle(it["mp4"]) and Path(it["mp4"]).exists():
+                self.db.update_item(it["id"], status="queued", qpos=self.db.next_qpos(), note=None, slot_at=None)
+                self.db.event(it["id"], "queued", {"file": Path(it["mp4"]).name, "unhidden": lim})
+        if self.db.get("reapprove_2612") or not lim:
+            return
+        self.db.set("reapprove_2612", "1")
+        back = []
+        for it in self.db.items("status IN ('approved','failed') AND kind='short'", order="slot_at"):
+            if busy(it["id"]) or not Path(it["mp4"]).exists():
+                continue
+            res = it.get("results") or {}
+            want = [p for p in ("youtube", "instagram") if p in self.app.publisher.targets(it)]
+            if want and all(str((res.get(p) or {}).get("status")) in DONE for p in want):
+                continue
+            self._release(it)
+            self.db.update_item(it["id"], status="queued", qpos=self.db.next_qpos(), slot_at=None)
+            self.db.event(it["id"], "queued", {"file": Path(it["mp4"]).name, "reapprove": True})
+            back.append(it["id"])
+        if back:
+            log.info("Знову на погодження (підтверджені, ще не в YouTube / Instagram): %s",
+                     ", ".join(f"#{i}" for i in back))
+            self.announce_queued(back)
 
     def folder_reasons(self) -> list[tuple[Path, str]]:
         """Кожне відео з папки шортсів і чому воно (не) в черзі — для «Черга порожня, а відео є»."""

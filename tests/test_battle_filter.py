@@ -1,0 +1,66 @@
+"""Межа «бій від 5000»: слабкі бої не в черзі; підтверджені, ще не опубліковані — знову на погодження (раз)."""
+import unittest
+
+from tests.test_flow import FlowBase
+
+
+class BattleFilterTest(FlowBase):
+    def ids(self, status):
+        return sorted(i["id"] for i in self.app.db.items(f"status='{status}'"))
+
+    def test_weak_hidden_strong_queued(self):
+        self.make_short("rec_battle_01_dmg_3837")
+        self.make_short("rec_battle_02_dmg_6133")
+        self.make_short("rec_battle_03_dmg_900_assist_6500")
+        self.make_short("my_own_clip")                      # не від Різака — без цифр, не чіпаємо
+        self.app.scheduler.scan()
+        names = {i["status"]: [] for i in self.app.db.items()}
+        for i in self.app.db.items():
+            names[i["status"]].append(i["mp4"].split("/")[-1].split("\\")[-1])
+        self.assertEqual(names["hidden"], ["rec_battle_01_dmg_3837.mp4"])
+        self.assertEqual(sorted(names["queued"]), ["my_own_clip.mp4", "rec_battle_02_dmg_6133.mp4",
+                                                    "rec_battle_03_dmg_900_assist_6500.mp4"])
+
+    def test_lower_limit_unhides(self):
+        self.make_short("rec_battle_01_dmg_4500")
+        self.app.scheduler.scan()
+        self.assertEqual(len(self.ids("hidden")), 1)
+        self.app.cfg["min_battle_value"] = 4000
+        self.app.scheduler.scan()
+        self.assertEqual(len(self.ids("hidden")), 0)
+        self.assertEqual(len(self.ids("queued")), 1)
+
+    def test_reapprove_once(self):
+        self.app.cfg["min_battle_value"] = 0
+        self.make_short("rec_battle_01_dmg_7000")
+        self.make_short("rec_battle_02_dmg_8000")
+        self.make_short("rec_battle_03_dmg_2000")
+        self.app.scheduler.scan()
+        db = self.app.db
+        a, b, c = [i["id"] for i in db.items(order="id")]
+        db.update_item(a, status="approved")
+        db.update_item(b, status="approved", results={"youtube": {"status": "ok"}, "instagram": {"status": "ok"},
+                                                      "tiktok": {"status": "error"}, "facebook": {"status": "ok"}})
+        db.update_item(c, status="approved")
+        self.app.cfg["min_battle_value"] = 5000
+        self.app.scheduler.scan()
+        self.assertEqual(db.get_item(a)["status"], "queued")      # знову на погодження
+        self.assertEqual(db.get_item(b)["status"], "approved")    # уже в YouTube і Instagram
+        self.assertEqual(db.get_item(c)["status"], "hidden")      # слабкий бій
+        db.update_item(a, status="approved")
+        self.app.scheduler.scan()                                 # лише один раз
+        self.assertEqual(db.get_item(a)["status"], "approved")
+
+    def test_extra_channel_no_limit(self):
+        from app.core.config import load_config
+        import json
+        p = self.tmp / "config.json"
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        raw["channel"] = {"key": "en", "name": "EN"}
+        p.write_text(json.dumps(raw), encoding="utf-8")
+        self.assertEqual(load_config(p)["min_battle_value"], 0)
+        self.assertEqual(self.cfg["min_battle_value"], 5000)
+
+
+if __name__ == "__main__":
+    unittest.main()
