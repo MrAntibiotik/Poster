@@ -205,7 +205,10 @@ def generate(cfg: dict, mp4: str | Path, game: str = "") -> dict:
             "content-type", "").startswith("application/json") else None
         raise AIError(f"Не вдалося розібрати відповідь Gemini{' (' + reason + ')' if reason else ''}") from e
     out = normalize(result, cfg, game, n_tags)
-    out["title"] = ensure_battle(out["title"], stat, tank, language(cfg))   # число (і танк) — завжди в назві
+    if stat and not cfg.get("channel"):   # основний канал (рішення 21.12): лише «Танк — 6 133 шкоди»; ШІ — опис і підписи
+        out["title"] = battle_head(stat, tank, language(cfg))
+    else:
+        out["title"] = ensure_battle(out["title"], stat, tank, language(cfg))
     log.info("ШІ: «%s» %s", out["title"], " ".join(out["hashtags"]))
     return out
 

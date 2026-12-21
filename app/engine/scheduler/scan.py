@@ -13,7 +13,6 @@ from app.core.meta import json_status
 from app.core.meta import read_json
 from app.core.meta import write_json
 from pathlib import Path
-from app.engine.publisher import DONE
 from .common import (
     find_videos,
     game_of,
@@ -48,6 +47,7 @@ class ScanMixin:
             return []
         self.prune_queue(ready)
         self.apply_battle_filter()
+        self.retitle_queue()
         for it in self.db.items("status='queued'"):  # старі записи з «грою» на кшталт battle_02_dmg_5004
             if it["game"] and is_auto_folder(it["game"]):
                 self.db.update_item(it["id"], game=game_of(Path(it["mp4"]), ready))
@@ -163,12 +163,15 @@ class ScanMixin:
         if hasattr(self.app.bot, "remove_item_msgs"):
             self.app.bot.remove_item_msgs(item["id"])
 
+    def _to_front(self, ids: list[int]) -> None:
+        """Повернуті на погодження — на початок черги, у тому ж порядку (вони були раніше за нові)."""
+        for i in reversed(ids):
+            self.db.update_item(i, qpos=self.db.first_qpos())
+
     def apply_battle_filter(self) -> None:
         """Межа «бій від N» (min_battle_value, основний канал):
         • слабкі бої в черзі / на погодженні / підтверджені — сховати (status hidden, файли не чіпаються);
-        • сховані, що тепер проходять межу (її знизили), — назад у чергу;
-        • ОДИН РАЗ (рішення користувача 21.12): підтверджені, але ще не опубліковані в YouTube чи Instagram —
-          знову на погодження."""
+        • сховані, що тепер проходять межу (її знизили), — назад у чергу."""
         lim = self.min_battle()
         busy = self.app.publisher.is_active
         for it in self.db.items("status IN ('queued','notified','approved','failed') AND kind='short'"):
@@ -183,24 +186,52 @@ class ScanMixin:
             if not self.weak_battle(it["mp4"]) and Path(it["mp4"]).exists():
                 self.db.update_item(it["id"], status="queued", qpos=self.db.next_qpos(), note=None, slot_at=None)
                 self.db.event(it["id"], "queued", {"file": Path(it["mp4"]).name, "unhidden": lim})
-        if self.db.get("reapprove_2612") or not lim:
+
+    def retitle_queue(self) -> None:
+        """ОДИН РАЗ (рішення користувача 21.12): назви шортсів у черзі — лише «Танк — 6 133 шкоди» / «6 133 шкоди»,
+        без «епічний момент» і назв від ШІ. Назви, які ви змінили самі в боті, не чіпаються."""
+        if self.db.get("retitle_2112") or self.cfg.get("channel"):   # лише основний канал
             return
-        self.db.set("reapprove_2612", "1")
+        self.db.set("retitle_2112", "1")
+        from app.core.meta import battle_head, battle_tank, title_lang
         back = []
-        for it in self.db.items("status IN ('approved','failed') AND kind='short'", order="slot_at"):
-            if busy(it["id"]) or not Path(it["mp4"]).exists():
+        for it in self.db.items("status IN ('queued','notified','approved','failed')", order="slot_at"):
+            stat = battle_stat(Path(it["mp4"]).stem)
+            if not stat or it.get("title_override") or "назву" in (it.get("edited") or []):
                 continue
-            res = it.get("results") or {}
-            want = [p for p in ("youtube", "instagram") if p in self.app.publisher.targets(it)]
-            if want and all(str((res.get(p) or {}).get("status")) in DONE for p in want):
+            try:
+                data = read_json(it["json"])
+            except (OSError, ValueError):
                 continue
-            self._release(it)
-            self.db.update_item(it["id"], status="queued", qpos=self.db.next_qpos(), slot_at=None)
-            self.db.event(it["id"], "queued", {"file": Path(it["mp4"]).name, "reapprove": True})
-            back.append(it["id"])
+            yt = data.get("youtube") if isinstance(data.get("youtube"), dict) else {}
+            old = str(yt.get("title") or "")
+            tank = battle_tank(it["mp4"]) or str((data.get("battle") or {}).get("tank") or "").strip()
+            new = battle_head(stat, tank, title_lang(self.cfg))   # хайлайти — так само, як шортси
+            if not old or old == new:
+                continue
+            yt["title"] = new
+            if yt.get("description") == old:
+                yt["description"] = new
+            data["youtube"] = yt
+            for p in ("tiktok", "instagram", "facebook"):
+                cap = (data.get(p) or {}).get("caption") if isinstance(data.get(p), dict) else None
+                if cap and old in cap:
+                    data[p]["caption"] = cap.replace(old, new)
+            try:
+                write_json(it["json"], data)
+            except OSError as e:
+                log.warning("Назва #%s: %s", it["id"], e)
+                continue
+            self.db.event(it["id"], "edited", {"retitle": new, "was": old})
+            log.info("#%s: назва «%s» → «%s»", it["id"], old, new)
+            # уже надіслане на погодження зі старою назвою — надіслати знову (підтверджені публікуються як є)
+            if it["status"] == "notified" and not self.app.publisher.is_active(it["id"]):
+                self._release(it)
+                self.db.update_item(it["id"], status="queued", slot_at=None)
+                self.db.event(it["id"], "queued", {"file": Path(it["mp4"]).name, "reapprove": "retitle"})
+                back.append(it["id"])
+        self._to_front(back)
         if back:
-            log.info("Знову на погодження (підтверджені, ще не в YouTube / Instagram): %s",
-                     ", ".join(f"#{i}" for i in back))
             self.announce_queued(back)
 
     def folder_reasons(self) -> list[tuple[Path, str]]:

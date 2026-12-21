@@ -18,7 +18,7 @@ class TitleStatTest(unittest.TestCase):
 
     def test_auto_meta_and_highlight(self):
         js = auto_meta_json(Path("rec_battle_02_assist_6133_dmg_1156.mp4"), "WoT", {})
-        self.assertTrue(js["youtube"]["title"].startswith("6 133 засвіту — "))
+        self.assertEqual(js["youtube"]["title"], "6 133 засвіту")   # рішення 21.12: лише число й що зроблено
         hl = highlight_meta_json(Path("rec_battle_01_dmg_7412 · хайлайт.mp4"), {})
         self.assertTrue(hl["youtube"]["title"].startswith("7 412 шкоди"))
 
@@ -34,7 +34,7 @@ class TitleStatTest(unittest.TestCase):
         with mock.patch.object(ai, "extract_frames", return_value=[]), \
                 mock.patch.object(ai.requests, "post", return_value=resp) as post:
             out = ai.generate(cfg, "rec_battle_01_dmg_3837.mp4", "WoT")
-        self.assertEqual(out["title"], "3 837 шкоди — Тримав фланг до кінця")
+        self.assertEqual(out["title"], "3 837 шкоди")   # рішення 21.12: назва — лише число й що зроблено
         prompt = post.call_args.kwargs["json"]["contents"][0]["parts"][-1]["text"]
         self.assertIn("3 837 шкоди", prompt)
 

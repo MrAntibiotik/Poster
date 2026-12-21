@@ -36,6 +36,8 @@ class PublishingMixin:
             elif item["status"] == "approved" and (self.cfg.get("power") or {}).get("hold_during_stream") \
                     and self.stream_reason(now):
                 continue  # чекаємо кінця стріму
+            elif item["status"] == "approved" and self.db.get(self.BURST) == "on":
+                self.db.set_slot(s["slot_at"], state="done")   # разова публікація випустить його сама
             elif item["status"] == "approved":  # підтвердили після слоту — публікуємо одразу
                 self.db.set_slot(s["slot_at"], state="done")
                 log.info("#%s підтверджено після слоту — публікую зараз", item["id"])
@@ -55,6 +57,9 @@ class PublishingMixin:
                 self.db.set_slot(s["slot_at"], state="waiting")
                 log.info("Стрім — публікацію #%s відкладено до його завершення", item["id"])
                 self.app.bot.send(f"🎮 Йде стрім — публікацію #{item['id']} відкладено, опублікую одразу після нього.")
+                continue
+            if item["status"] == "approved" and self.db.get(self.BURST) == "on":
+                self.db.set_slot(s["slot_at"], state="done")   # разова публікація випустить його сама (пауза 5 хв)
                 continue
             if item["status"] == "approved":
                 # підтверджено, час настав або минув (навіть давно — ПК був вимкнений) — публікуємо зараз;
@@ -81,10 +86,13 @@ class PublishingMixin:
             else:
                 self.db.set_slot(s["slot_at"], state="done")
         self._publish_overdue_approved(now)
+        self.run_burst(now)
 
     def _publish_overdue_approved(self, now: int) -> None:
         """Підтверджене відео, чий час минув, а публікація так і не почалась (слот уже «використано», час змінено
         тощо), — публікуємо зараз, по одному. Чекаємо лише «⏸ Пауза» на відео і стрім (якщо так налаштовано)."""
+        if self.db.get(self.BURST) == "on":
+            return                                       # разова публікація — сама, по одному з паузою
         for item in self.db.items("status='approved' AND slot_at IS NOT NULL AND slot_at<=?", (now - 60,),
                                   order="slot_at"):
             if self.app.publisher.is_active(item["id"]) or self.db.get(f"held:{item['id']}"):
@@ -103,6 +111,75 @@ class PublishingMixin:
                 self.db.set_slot(item["slot_at"], state="done")
             log.info("#%s підтверджено, час %s минув — публікую зараз", item["id"], fmt_slot(self.cfg, item["slot_at"]))
             self.app.publisher.start(item["id"])
+
+    # ------------------------------------------------------------------ разова публікація (21.12)
+    BURST = "burst_2112"
+    BURST_GAP_S = 5 * 60          # пауза між відео
+    BURST_FROM = "2026-12-21T00:00:00+02:00"       # команда дана 21.12 — раніше (напр. у тестах) не запускається
+    BURST_DEADLINE = "2026-12-22T14:00:00+02:00"   # не почалась до цього часу — не запускається зовсім
+
+    def burst_items(self) -> list[dict]:
+        """Що публікуємо: усі підтверджені шортси (у порядку черги), потім усі хайлайти з черги."""
+        shorts = [i for i in self.db.items("status='approved' AND kind='short'",
+                                           order="slot_at IS NULL, slot_at, qpos")]
+        hls = [i for i in self.db.items("status IN ('queued','notified','approved') AND kind='highlight'",
+                                        order="slot_at IS NULL, slot_at, qpos")]
+        tried = set((self.db.get("burst_tried") or "").split(","))
+        return [i for i in shorts + hls if not self.db.get(f"held:{i['id']}") and str(i["id"]) not in tried]
+
+    def start_burst(self, now: int) -> None:
+        """ОДИН РАЗ (рішення користувача 21.12): до ранку випустити все підтверджене і всі хайлайти — по одному,
+        з паузою 5 хв. Запускається один раз після оновлення (лише основний канал)."""
+        from datetime import datetime
+        if self.db.get(self.BURST) or self.cfg.get("channel"):
+            return
+        if now < datetime.fromisoformat(self.BURST_FROM).timestamp():
+            return
+        if now > datetime.fromisoformat(self.BURST_DEADLINE).timestamp():
+            self.db.set(self.BURST, "expired")
+            return
+        items = self.burst_items()
+        self.db.set(self.BURST, "on")
+        n_s = sum(1 for i in items if i.get("kind") != "highlight")
+        log.info("Разова публікація: шортсів %s, хайлайтів %s — по одному, пауза 5 хв", n_s, len(items) - n_s)
+        if hasattr(self.app.bot, "send"):
+            self.app.bot.send(f"🚀 Разова публікація: підтверджених шортсів — {n_s}, хайлайтів — {len(items) - n_s}. "
+                              "Публікую по одному, пауза 5 хв між відео.")
+
+    def run_burst(self, now: int) -> None:
+        self.start_burst(now)
+        if self.db.get(self.BURST) != "on" or self.db.get("stopped") == "1":
+            return
+        if (self.cfg.get("power") or {}).get("hold_during_stream") and self.stream_reason(now):
+            return
+        pub = self.app.publisher
+        last = self.db.get("burst_last")
+        if last:
+            item = self.db.get_item(int(last))
+            if item and (pub.is_active(item["id"]) or item["status"] == "publishing"):
+                return                                  # ще публікується
+            self.db.set("burst_last", None)
+            self.db.set("burst_next", now + self.BURST_GAP_S)
+            return
+        if pub.active or now < int(float(self.db.get("burst_next") or 0)):
+            return                                      # іде інша публікація або пауза 5 хв
+        items = self.burst_items()
+        if not items:
+            self.db.set(self.BURST, "done")
+            log.info("Разова публікація завершена")
+            if hasattr(self.app.bot, "send"):
+                self.app.bot.send("✅ Разова публікація завершена — усе підтверджене і всі хайлайти випущено.")
+            return
+        item = items[0]
+        if item["status"] != "approved":                # хайлайт ще не підтверджено — за вашою командою
+            self.db.update_item(item["id"], status="approved")
+            self.db.event(item["id"], "approved", {"by": "burst"})
+        if item["slot_at"]:
+            self.db.x("UPDATE slots SET state='done' WHERE slot_at=? AND item_id=?", (item["slot_at"], item["id"]))
+        self.db.set("burst_last", str(item["id"]))
+        self.db.set("burst_tried", ",".join(x for x in [self.db.get("burst_tried") or "", str(item["id"])] if x))
+        log.info("Разова публікація: #%s", item["id"])
+        pub.start(item["id"])
 
     def skip(self, item: dict) -> None:
         skips = item["skips"] + 1

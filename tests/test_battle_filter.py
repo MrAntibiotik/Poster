@@ -1,5 +1,6 @@
 """Межа «бій від 5000»: слабкі бої не в черзі; підтверджені, ще не опубліковані — знову на погодження (раз)."""
 import unittest
+from pathlib import Path
 
 from tests.test_flow import FlowBase
 
@@ -30,26 +31,43 @@ class BattleFilterTest(FlowBase):
         self.assertEqual(len(self.ids("hidden")), 0)
         self.assertEqual(len(self.ids("queued")), 1)
 
-    def test_reapprove_once(self):
+    def test_approved_stay_approved(self):
+        """Підтверджені від 5000 лишаються підтвердженими (їх випускає разова публікація), слабкі — сховані."""
         self.app.cfg["min_battle_value"] = 0
         self.make_short("rec_battle_01_dmg_7000")
-        self.make_short("rec_battle_02_dmg_8000")
         self.make_short("rec_battle_03_dmg_2000")
         self.app.scheduler.scan()
         db = self.app.db
-        a, b, c = [i["id"] for i in db.items(order="id")]
+        a, c = [i["id"] for i in db.items(order="id")]
         db.update_item(a, status="approved")
-        db.update_item(b, status="approved", results={"youtube": {"status": "ok"}, "instagram": {"status": "ok"},
-                                                      "tiktok": {"status": "error"}, "facebook": {"status": "ok"}})
         db.update_item(c, status="approved")
         self.app.cfg["min_battle_value"] = 5000
         self.app.scheduler.scan()
-        self.assertEqual(db.get_item(a)["status"], "queued")      # знову на погодження
-        self.assertEqual(db.get_item(b)["status"], "approved")    # уже в YouTube і Instagram
-        self.assertEqual(db.get_item(c)["status"], "hidden")      # слабкий бій
-        db.update_item(a, status="approved")
-        self.app.scheduler.scan()                                 # лише один раз
         self.assertEqual(db.get_item(a)["status"], "approved")
+        self.assertEqual(db.get_item(c)["status"], "hidden")
+
+    def test_retitle_and_reapprove(self):
+        import json as _j
+        db = self.app.db
+        self.app.db.set("retitle_2112", "1")              # перший скан — без переназви
+        self.make_short("rec_battle_01_dmg_7000")
+        self.make_short("rec_battle_02_dmg_8000")
+        self.app.scheduler.scan()
+        a, b = [i["id"] for i in db.items(order="id")]
+        for i, st in ((a, "notified"), (b, "queued")):
+            it = db.get_item(i)
+            data = _j.loads(Path(it["json"]).read_text(encoding="utf-8"))
+            data["youtube"]["title"] = "7 000 шкоди — WoT — епічний момент 🔥"
+            data["tiktok"]["caption"] = "7 000 шкоди — WoT — епічний момент 🔥 #wot"
+            Path(it["json"]).write_text(_j.dumps(data, ensure_ascii=False), encoding="utf-8")
+            db.update_item(i, status=st)
+        db.set("retitle_2112", None)
+        self.app.scheduler.scan()
+        data = _j.loads(Path(db.get_item(a)["json"]).read_text(encoding="utf-8"))
+        self.assertEqual(data["youtube"]["title"], "7 000 шкоди")
+        self.assertEqual(data["tiktok"]["caption"], "7 000 шкоди #wot")
+        self.assertEqual(db.get_item(a)["status"], "queued")      # знову на погодження
+        self.assertLess(db.get_item(a)["qpos"], db.get_item(b)["qpos"])   # першим
 
     def test_extra_channel_no_limit(self):
         from app.core.config import load_config

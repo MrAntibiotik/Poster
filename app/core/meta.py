@@ -234,9 +234,10 @@ def auto_meta_json(mp4: Path, game: str, cfg: dict) -> dict:
     """json для відео, у якого його немає (замість generate_meta.py)."""
     title = title_from_filename(mp4.stem, game, str((cfg.get("auto_meta") or {}).get("default_title") or ""))
     stat, tank = battle_stat(mp4.stem), battle_tank(mp4)
-    if stat and tank:
-        title = battle_head(stat, tank, title_lang(cfg))                  # «Victorious — 6 133 шкоди»
-    title = ensure_stat(title, stat, title_lang(cfg))                     # кількість шкоди/засвіту — у назві
+    if stat and not cfg.get("channel"):   # основний канал (рішення 21.12): лише танк і що зроблено, без «епічний момент»
+        title = battle_head(stat, tank, title_lang(cfg))                  # «Victorious — 6 133 шкоди» / «6 133 шкоди»
+    else:
+        title = ensure_battle(title, stat, tank, title_lang(cfg))         # інші канали — як раніше (+ танк)
     tags = game_hashtags(cfg, game)
     line = " ".join(tags)
     return {
@@ -253,7 +254,10 @@ def highlight_meta_json(mp4: Path, cfg: dict) -> dict:
     """json для хайлайту без json (зазвичай його кладе shorts-autocut). Без #shorts і без ШІ."""
     name = re.sub(r"\s*·\s*хайлайт$", "", mp4.stem)
     title = title_from_filename(name, "WoT", "World of Tanks — бій повністю 🔥")
-    title = ensure_stat(title, battle_stat(name), title_lang(cfg))
+    stat = battle_stat(name)
+    if stat and not cfg.get("channel"):     # як у шортсів (рішення 21.12): «Victorious — 7 412 шкоди»
+        title = battle_head(stat, battle_tank(mp4), title_lang(cfg))
+    title = ensure_stat(title, stat, title_lang(cfg))
     tags = ["#wot", "#worldoftanks", "#танки"]
     return {
         "status": cfg.get("ready_status", "ready_to_post"),

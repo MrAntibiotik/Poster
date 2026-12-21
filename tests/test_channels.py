@@ -138,6 +138,9 @@ class EnglishTextsTest(unittest.TestCase):
                          "WoT — insane moment 🔥")
         self.assertEqual(title_from_filename("2026-11-10 21-33-05", "WoT"), "WoT — епічний момент 🔥")
         js = auto_meta_json(Path("rec_battle_01_dmg_3837.mp4"), "WoT", {"auto_meta": {"default_title": "{game} clutch"}})
+        self.assertEqual(js["youtube"]["title"], "3 837 шкоди")      # основний канал: лише число (рішення 21.12)
+        js = auto_meta_json(Path("rec_battle_01_dmg_3837.mp4"), "WoT",
+                            {"channel": {"key": "en"}, "auto_meta": {"default_title": "{game} clutch"}})
         self.assertEqual(js["youtube"]["title"], "3 837 шкоди — WoT clutch")
         self.assertEqual(title_from_filename("Камбек на прохорівці", "WoT", "x"), "Камбек на прохорівці")
 

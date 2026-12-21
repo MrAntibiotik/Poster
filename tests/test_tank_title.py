@@ -35,7 +35,7 @@ class TankTitleTest(unittest.TestCase):
 
     def test_without_tank_as_before(self):
         p = self.mp4("rec_battle_01_dmg_6133")
-        self.assertTrue(auto_meta_json(p, "WoT", {})["youtube"]["title"].startswith("6 133 шкоди"))
+        self.assertEqual(auto_meta_json(p, "WoT", {})["youtube"]["title"], "6 133 шкоди")   # без «епічний момент»
         p2 = self.mp4("rec_battle_03_dmg_7000", "")
         self.assertEqual(battle_tank(p2), "")
 
