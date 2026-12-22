@@ -358,3 +358,19 @@ class HighlightTitleNoTagsTest(FlowBase):
         self.app.publisher.start(h)
         self.assertNotIn("#", seen["title"])
         self.assertIn("#mrantibiotik", seen["desc"])            # хештеги — в описі
+
+
+class FooterEverywhereTest(unittest.TestCase):
+    def test_multiline_footer_in_short_and_highlight_description(self):
+        from app.core.meta import apply_always_hashtags, highlight_description
+        footer = "🔴 Стрім українською.\n\n🔥 Соцмережі:\n🔹 Twitch — https://m.twitch.tv/x"
+        cfg = {"footer": {"text": footer, "in_description": True, "in_captions": False},
+               "always_hashtags": {"tags": ["#wot", "#танки"]}, "highlights": {"description": ""}}
+        short = apply_always_hashtags(PostMeta(yt_title="Бій", yt_description="Гарний бій #wot",
+                                               instagram_text="Гарний бій"), cfg)
+        self.assertIn(footer, short.yt_description)
+        self.assertNotIn("Twitch", short.instagram_text)               # у підписи — ні
+        hl = apply_always_hashtags(PostMeta(yt_title="Бій", yt_description="Хайлайт #wot"), cfg)
+        d = highlight_description(hl, cfg, "Хайлайт #wot")
+        self.assertIn(footer, d)
+        self.assertTrue(d.rstrip().endswith("#танки"))

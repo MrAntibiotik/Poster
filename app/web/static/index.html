@@ -347,7 +347,10 @@
     <div class="card"><h2>✍️ Підпис каналу</h2>
       <p class="muted small">Постійний рядок під кожним відео: в опис YouTube і в підписи TikTok / Instagram / Facebook (перед хештегами).
         Наприклад: «🇺🇦 Ukrainian veteran on the road to 1000 subscribers — subscribe to support 🛡️♥️». Порожньо — без підпису.</p>
-      <label class="f">Текст підпису</label><input type="text" data-set="footer.text">
+      <label class="f">Текст підпису (можна кілька рядків — напр. увесь опис каналу з посиланнями)</label>
+      <textarea data-set="footer.text" rows="10" placeholder="🔴 Стрім українською… Соцмережі… Підтримати стрімера…"></textarea>
+      <p class="muted small">Хайлайти беруть цей самий текст, якщо поле «Опис хайлайта» (розділ «🎞 Хайлайти») порожнє.
+        Довгий опис із посиланнями краще лише в описі YouTube: Instagram обрізає підпис на 2200 символах.</p>
       <label class="check"><input type="checkbox" data-set="footer.in_description"> В описі YouTube</label>
       <label class="check"><input type="checkbox" data-set="footer.in_captions"> У підписах TikTok / Instagram / Facebook</label>
       <div class="row" style="margin-top:10px"><button class="btn primary" data-save-settings>Зберегти</button></div>
