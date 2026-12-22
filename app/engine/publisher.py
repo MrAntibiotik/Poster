@@ -232,6 +232,7 @@ class Publisher:
             tell = [k for k in failed if not (k == "tiktok" and self.tiktok_auto({**item, "results": results}))]
         else:
             tell = failed
+        tell = [k for k in tell if not (k == "youtube" and (results.get(k) or {}).get("retry_at"))]   # ліміт — одним повідомленням
         if tell and hasattr(app.bot, "notify_failed"):
             app.bot.notify_failed(item_id)
         log.info("#%s: успішно %s, помилки %s", item_id, ok, failed)
@@ -313,6 +314,12 @@ class Publisher:
                 app.db.event(item["id"], "platform_error", {"platform": key, "error": str(e)})
                 return {"status": "error", "attempts": 1, "error": str(e)[:500]}
             return self._publish_instagram(item, meta, plat)
+        if key == "youtube" and not app.cfg.get("dry_run"):
+            blk = int(float(app.db.get("yt_blocked_until") or 0))
+            if blk > now_ts():   # денний ліміт YouTube уже вичерпано — не смикаємо, повтор після скидання
+                at = local_dt(app.cfg, blk).strftime("%d.%m %H:%M")
+                return {"status": "error", "attempts": 0, "retry_at": blk,
+                        "error": f"YouTube: вичерпано денний ліміт завантажень — чекаю скидання ({at})"}
         for i in range(1, attempts + 1):
             if app.db.get("stopped") == "1" or app.db.get(f"held:{item['id']}"):
                 return None
@@ -330,6 +337,10 @@ class Publisher:
                                  item["mp4"], Path(item["mp4"]).stat().st_size / 1024 / 1024)
                     r = plat.publish(item["mp4"], meta)
                 log.info("#%s %s: опубліковано %s", item["id"], key, r.get("url"))
+                if key == "youtube" and app.db.get("yt_blocked_until"):
+                    app.db.set("yt_blocked_until", None)
+                    if hasattr(app.bot, "resolve"):
+                        app.bot.resolve("ytlimit")
                 app.db.set(f"pubwarn:{item['id']}", None)
                 if key == "tiktok" and r.get("inbox"):
                     self._tiktok_caption(item, meta)
@@ -342,6 +353,8 @@ class Publisher:
             except RateLimited as e:
                 # повтори одразу лише подовжують блокування — публікація піде сама після паузи
                 log.warning("#%s %s: %s", item["id"], key, e)
+                if key == "youtube":
+                    self._yt_limit(e.retry_at)
                 app.db.set(f"pubtry:{item['id']}:{key}", None)
                 app.db.event(item["id"], "platform_error", {"platform": key, "error": str(e)})
                 return {"status": "error", "attempts": i, "error": str(e)[:500], "retry_at": e.retry_at}
@@ -870,6 +883,15 @@ class Publisher:
                 self.app.bot.refresh(item["id"])
             except Exception:  # noqa: BLE001
                 pass
+
+    def _yt_limit(self, until: int) -> None:
+        """Денний ліміт YouTube: одне повідомлення в чат (а не «Не опубліковано» на кожне відео) і пауза до скидання."""
+        first = int(float(self.app.db.get("yt_blocked_until") or 0)) < now_ts()
+        self.app.db.set("yt_blocked_until", until)
+        if first and hasattr(self.app.bot, "send"):
+            at = local_dt(self.app.cfg, until).strftime("%d.%m %H:%M")
+            self.app.bot.send(f"⏸ YouTube: вичерпано денний ліміт завантажень. Відео для YouTube чекають до {at} і "
+                              "підуть самі, по одному. Інші платформи публікуються як завжди.", keep="ytlimit")
 
     def _warn(self, item_id: int, text: str) -> None:
         """Збій, який програма долає сама (обрив, повтор), — видно на картці відео й у «Статусі», а не лише в журналі."""

@@ -99,7 +99,7 @@ class ChatMixin:
                 self.db.x("DELETE FROM tg_msgs WHERE chat_id=? AND msg_id=?", (int(chat_id), r["msg_id"]))
                 if r["status"] == "queued":
                     self.db.set(f"noqcard:{r['item_id']}", 1)  # не надсилати знову — прийде на підтвердження
-        service = ("kbd", "reauth_", "failed", "acc")  # лише невирішені службові; аналітика/звіти — ні
+        service = ("kbd", "reauth_", "failed", "acc", "ytlimit")  # лише невирішені службові; аналітика/звіти — ні
         for r in self.db.q("SELECT key, value FROM kv WHERE key LIKE ?", (f"keep:{chat_id}:%",)):
             kind = r["key"].split(":", 2)[2]
             if kind.startswith("failed") and kind[6:].isdigit() and not self._failed_still_actual(int(kind[6:])):

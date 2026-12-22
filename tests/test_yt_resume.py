@@ -266,3 +266,34 @@ class CleanStaleFailedTest(FlowBase):
         bot.drop_old_tt_captions(1000 + 86400)
         self.assertIsNone(db.get("keep:42:ttcap5"))
         self.assertIsNone(db.get("ttcap_at:5"))
+
+
+class YtDailyLimitTest(FlowBase):
+    def test_one_message_and_no_more_requests(self):
+        from app.platforms.base import RateLimited
+        db, bot = self.app.db, self.app.bot
+        for n in ("rec_battle_01_dmg_7000", "rec_battle_02_dmg_8000"):
+            self.make_short(n)
+        self.app.scheduler.scan()
+        a, b = [i["id"] for i in db.items(order="id")]
+        calls = []
+
+        def publish(path, meta):
+            calls.append(path)
+            raise RateLimited("YouTube: вичерпано денний ліміт завантажень відео", int(time.time()) + 3 * 3600)
+        self.app.platforms = {"youtube": SimpleNamespace(key="youtube", publish=publish)}
+        self.app.cfg["dry_run"] = False
+        self.app.publisher._ensure_file = lambda it: it
+        before = len(bot.tg.sent)
+        self.app.publisher.start(a)
+        self.app.publisher.start(b)
+        self.assertEqual(len(calls), 1)                         # друге відео YouTube не смикало
+        new = " ".join(str(m) for m in bot.tg.sent[before:])
+        self.assertEqual(new.count("вичерпано денний ліміт"), 1)
+        self.assertNotIn("Не опубліковано", new)
+        self.assertTrue(db.get("keep:42:ytlimit"))
+        self.app.platforms["youtube"] = SimpleNamespace(key="youtube", publish=lambda p, m: {"id": "V", "url": "u"})
+        db.set("yt_blocked_until", int(time.time()) - 1)
+        self.app.publisher.start(a)
+        self.assertIsNone(db.get("yt_blocked_until"))
+        self.assertIsNone(db.get("keep:42:ytlimit"))           # ліміт минув — повідомлення прибрано
