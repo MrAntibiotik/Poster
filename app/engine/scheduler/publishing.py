@@ -112,24 +112,33 @@ class PublishingMixin:
             log.info("#%s підтверджено, час %s минув — публікую зараз", item["id"], fmt_slot(self.cfg, item["slot_at"]))
             self.app.publisher.start(item["id"])
 
-    # ------------------------------------------------------------------ разова публікація (21.12)
-    BURST = "burst_2112"
+    # ------------------------------------------------------------------ разова публікація (22.12)
+    # Перша (21.12, ключ burst_2112) вже відпрацювала. Друга — за командою 22.12: усі підтверджені відео, що є
+    # на момент старту (і ті, чий час ще не настав), по одному з паузою 5 хв. Новопідтверджені після старту — як завжди.
+    BURST = "burst_2212"
+    BURST_OLD = "burst_2112"
+    BURST_LIST = "burst_2212_list"
+    BURST_TRIED = "burst_2212_tried"
     BURST_GAP_S = 5 * 60          # пауза між відео
-    BURST_FROM = "2026-12-21T00:00:00+02:00"       # команда дана 21.12 — раніше (напр. у тестах) не запускається
-    BURST_DEADLINE = "2026-12-22T14:00:00+02:00"   # не почалась до цього часу — не запускається зовсім
+    BURST_FROM = "2026-12-22T00:00:00+02:00"       # команда дана 22.12 — раніше (напр. у тестах) не запускається
+    BURST_DEADLINE = "2026-12-24T00:00:00+02:00"   # не почалась до цього часу — не запускається зовсім
+
+    def _burst_ids(self, key: str) -> list[str]:
+        return [x for x in (self.db.get(key) or "").split(",") if x]
 
     def burst_items(self) -> list[dict]:
-        """Що публікуємо: усі підтверджені шортси (у порядку черги), потім усі хайлайти з черги."""
-        shorts = [i for i in self.db.items("status='approved' AND kind='short'",
-                                           order="slot_at IS NULL, slot_at, qpos")]
-        hls = [i for i in self.db.items("status IN ('queued','notified','approved') AND kind='highlight'",
-                                        order="slot_at IS NULL, slot_at, qpos")]
-        tried = set((self.db.get("burst_tried") or "").split(","))
-        return [i for i in shorts + hls if not self.db.get(f"held:{i['id']}") and str(i["id"]) not in tried]
+        """Що ще публікуємо: підтверджені відео зі списку на момент старту (шортси, потім хайлайти)."""
+        tried = set(self._burst_ids(self.BURST_TRIED))
+        out = []
+        for x in self._burst_ids(self.BURST_LIST):
+            i = self.db.get_item(int(x))
+            if i and i["status"] == "approved" and x not in tried and not self.db.get(f"held:{i['id']}"):
+                out.append(i)
+        return out
 
     def start_burst(self, now: int) -> None:
-        """ОДИН РАЗ (рішення користувача 21.12): до ранку випустити все підтверджене і всі хайлайти — по одному,
-        з паузою 5 хв. Запускається один раз після оновлення (лише основний канал)."""
+        """ОДИН РАЗ (рішення користувача 22.12): випустити все підтверджене, що вже є, — по одному, з паузою 5 хв.
+        Запускається один раз після оновлення (лише основний канал)."""
         from datetime import datetime
         if self.db.get(self.BURST) or self.cfg.get("channel"):
             return
@@ -138,25 +147,29 @@ class PublishingMixin:
         if now > datetime.fromisoformat(self.BURST_DEADLINE).timestamp():
             self.db.set(self.BURST, "expired")
             return
-        items = self.burst_items()
+        if self.db.get(self.BURST_OLD) == "on":
+            self.db.set(self.BURST_OLD, "done")          # перша разова — далі її продовжує ця
+        items = [i for i in self.db.items("status='approved'", order="slot_at IS NULL, slot_at, qpos")]
+        items.sort(key=lambda i: i.get("kind") == "highlight")   # спершу шортси, потім хайлайти
+        self.db.set(self.BURST_LIST, ",".join(str(i["id"]) for i in items))
         self.db.set(self.BURST, "on")
         n_s = sum(1 for i in items if i.get("kind") != "highlight")
         log.info("Разова публікація: шортсів %s, хайлайтів %s — по одному, пауза 5 хв", n_s, len(items) - n_s)
         if hasattr(self.app.bot, "send"):
-            self.app.bot.send(f"🚀 Разова публікація: підтверджених шортсів — {n_s}, хайлайтів — {len(items) - n_s}. "
-                              "Публікую по одному, пауза 5 хв між відео.")
+            self.app.bot.send(f"🚀 Разова публікація всього підтвердженого: шортсів — {n_s}, хайлайтів — "
+                              f"{len(items) - n_s}. Публікую по одному, пауза 5 хв між відео.")
 
     def burst_status(self, now: int) -> str:
         """Рядок для «🕐 Статус»: як іде разова публікація (порожньо — її не було)."""
         st = self.db.get(self.BURST)
         if not st or st == "wait":
             return ""
-        tried = [x for x in (self.db.get("burst_tried") or "").split(",") if x]
+        tried = self._burst_ids(self.BURST_TRIED)
         posted = sum(1 for x in tried if (self.db.get_item(int(x)) or {}).get("status") == "posted")
         if st == "done":
             return f"🚀 Разова публікація завершена: випущено {posted} з {len(tried)}."
         if st == "expired":
-            return "🚀 Разова публікація не запускалась (оновлення прийшло після 22.12 14:00)."
+            return "🚀 Разова публікація не запускалась (оновлення прийшло після 24.12 00:00)."
         left = len(self.burst_items())
         why = ""
         if self.db.get("stopped") == "1":
@@ -194,16 +207,13 @@ class PublishingMixin:
             self.db.set(self.BURST, "done")
             log.info("Разова публікація завершена")
             if hasattr(self.app.bot, "send"):
-                self.app.bot.send("✅ Разова публікація завершена — усе підтверджене і всі хайлайти випущено.")
+                self.app.bot.send("✅ Разова публікація завершена — усе підтверджене випущено.")
             return
         item = items[0]
-        if item["status"] != "approved":                # хайлайт ще не підтверджено — за вашою командою
-            self.db.update_item(item["id"], status="approved")
-            self.db.event(item["id"], "approved", {"by": "burst"})
         if item["slot_at"]:
             self.db.x("UPDATE slots SET state='done' WHERE slot_at=? AND item_id=?", (item["slot_at"], item["id"]))
         self.db.set("burst_last", str(item["id"]))
-        self.db.set("burst_tried", ",".join(x for x in [self.db.get("burst_tried") or "", str(item["id"])] if x))
+        self.db.set(self.BURST_TRIED, ",".join(self._burst_ids(self.BURST_TRIED) + [str(item["id"])]))
         log.info("Разова публікація: #%s", item["id"])
         pub.start(item["id"])
 

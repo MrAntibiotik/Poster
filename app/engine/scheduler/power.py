@@ -46,7 +46,7 @@ class PowerMixin:
         before = int(power.get("wake_before_minutes", 5)) * 60
         if self.db.items("status IN ('notified','publishing')"):
             return "шортс чекає на підтвердження або публікується"
-        if self.db.get("burst_2112") == "on":
+        if self.db.get(self.BURST) == "on":
             return "разова публікація всього підтвердженого"
         if self.app.publisher.active:
             return "триває публікація"
