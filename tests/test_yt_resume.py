@@ -338,3 +338,23 @@ class ShortsFirstTest(FlowBase):
         sch.yt_wake(wake + 1)
         self.assertEqual(self.app.publisher.waiting, [self.a, self.b, self.h])
         self.assertIsNone(db.get("yt_wake"))
+
+
+class HighlightTitleNoTagsTest(FlowBase):
+    def test_highlight_title_without_hashtags(self):
+        db = self.app.db
+        self.app.cfg["always_hashtags"] = {"tags": ["#wot", "#wotua", "#mrantibiotik", "#танки"]}
+        hl = self.make_short("2026-12-20 · rec · battle_05_dmg_5300 · хайлайт", game="WoT")
+        h = db.add_item(str(hl), str(hl.with_suffix(".json")), "WoT", kind="highlight",
+                        disabled=["tiktok", "instagram", "facebook"])
+        seen = {}
+
+        def publish(path, meta):
+            seen["title"], seen["desc"] = meta.yt_title, meta.yt_description
+            return {"id": "V", "url": "u"}
+        self.app.platforms = {"youtube": SimpleNamespace(key="youtube", publish=publish)}
+        self.app.cfg["dry_run"] = False
+        self.app.publisher._ensure_file = lambda it: it
+        self.app.publisher.start(h)
+        self.assertNotIn("#", seen["title"])
+        self.assertIn("#mrantibiotik", seen["desc"])            # хештеги — в описі

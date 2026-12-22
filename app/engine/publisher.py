@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import threading
 import time
@@ -9,7 +10,7 @@ from pathlib import Path
 
 from app.core import media
 from app.core.config import PLATFORMS, local_dt, now_ts
-from app.core.meta import apply_always_hashtags, highlight_description, load_meta, move_pair, read_json, write_json
+from app.core.meta import HASHTAG_RE, apply_always_hashtags, highlight_description, load_meta, move_pair, read_json, write_json
 from app.platforms import ContainerFailed, PublishError, RateLimited, StillProcessing, Stopped, TokenExpired
 
 log = logging.getLogger("publisher")
@@ -163,6 +164,8 @@ class Publisher:
         meta = apply_always_hashtags(load_meta(item["json"], item["title_override"]), app.cfg)
         if item.get("kind") == "highlight":
             meta.kind = "highlight"
+            # рішення користувача 22.12: у назві хайлайта хештегів немає (вони всі в описі)
+            meta.yt_title = re.sub(r"\s+", " ", HASHTAG_RE.sub("", meta.yt_title or "")).strip() or meta.yt_title
             raw = load_meta(item["json"], item["title_override"]).yt_description
             meta.yt_description = highlight_description(meta, app.cfg, raw)   # опис каналу + усі хештеги
             thumb = db.get(f"thumb:{item_id}")
