@@ -1,0 +1,155 @@
+"""YouTube: обрив / повтор / «Пауза» продовжують ТОЙ САМИЙ запис (без нових «Обробка незабаром розпочнеться»);
+разовий перезапуск YouTube для того, що з 21.12 так і не вийшло."""
+import json
+import time
+import unittest
+from datetime import datetime
+from types import SimpleNamespace
+
+from app.core.meta import PostMeta
+from app.platforms.base import PublishError
+from app.platforms.youtube import YouTube
+from tests.test_flow import FlowBase
+
+
+class Req:
+    def __init__(self, script):
+        self.script = script
+        self.resumable_uri = None
+        self._in_error_state = False
+        self.calls = 0
+
+    def next_chunk(self, num_retries=0):
+        self.calls += 1
+        step = self.script.pop(0)
+        if self.resumable_uri is None:
+            self.resumable_uri = "U-new"
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+class YtResumeTest(unittest.TestCase):
+    def setUp(self):
+        import googleapiclient.http as gh
+        self.gh, self.orig = gh, gh.MediaFileUpload
+        gh.MediaFileUpload = lambda *a, **k: SimpleNamespace(_fd=None)
+        self.yt = YouTube({"platforms": {"youtube": {}}, "paths": {"tokens": "/tmp"}, "secrets": {}})
+        self.yt._sleep = lambda s: None
+        self.store = {}
+        self.yt.load_upload = lambda: self.store.get("s")
+        self.yt.save_upload = lambda d: self.store.__setitem__("s", d)
+        self.reqs = []
+
+    def tearDown(self):
+        self.gh.MediaFileUpload = self.orig
+
+    def api(self, *scripts):
+        scripts = list(scripts)
+
+        def insert(**k):
+            r = Req(scripts.pop(0))
+            self.reqs.append(r)
+            return r
+        self.yt._api = lambda: SimpleNamespace(videos=lambda: SimpleNamespace(insert=insert))
+
+    def publish(self):
+        return self.yt.publish("x.mp4", PostMeta(yt_title="T", yt_description="D"))
+
+    def test_network_drop_continues_same_upload(self):
+        self.api([TimeoutError("timed out"), ConnectionResetError("reset"), (None, {"id": "V"})])
+        out = self.publish()
+        self.assertEqual(out["id"], "V")
+        self.assertEqual(len(self.reqs), 1)            # один запис на YouTube, а не три
+        self.assertEqual(self.reqs[0].calls, 3)
+        self.assertIsNone(self.store["s"])              # завантажено — сеанс забуто
+
+    def test_next_attempt_resumes_saved_session(self):
+        self.store["s"] = {"uri": "U-old", "file": "x.mp4", "size": 0, "at": time.time() - 3600}
+        self.api([(None, {"id": "V"})])
+        self.publish()
+        self.assertEqual(len(self.reqs), 1)
+        self.assertEqual(self.reqs[0].resumable_uri, "U-old")
+        self.assertTrue(self.reqs[0]._in_error_state)   # спершу питає YouTube, скільки вже дійшло
+
+    def test_dead_session_starts_over(self):
+        import httplib2
+        from googleapiclient.errors import HttpError
+        self.store["s"] = {"uri": "U-old", "file": "x.mp4", "size": 0, "at": time.time()}
+        self.api([HttpError(httplib2.Response({"status": 404}), b"")], [(None, {"id": "V"})])
+        self.assertEqual(self.publish()["id"], "V")
+        self.assertEqual(len(self.reqs), 2)
+        self.assertEqual(self.reqs[1].resumable_uri, "U-new")          # новий сеанс
+        self.assertFalse(self.reqs[1]._in_error_state)
+
+    def test_other_file_is_not_resumed(self):
+        self.store["s"] = {"uri": "U-old", "file": "other.mp4", "size": 0, "at": time.time()}
+        self.api([(None, {"id": "V"})])
+        self.publish()
+        self.assertEqual(self.reqs[0].resumable_uri, "U-new")
+
+    def test_too_many_drops_keeps_session_for_next_try(self):
+        self.api([OSError("down")] * (YouTube.RESUME_TRIES + 1))
+        with self.assertRaises(PublishError):
+            self.publish()
+        self.assertEqual(self.store["s"]["uri"], "U-new")
+        self.assertEqual(self.store["s"]["file"], "x.mp4")
+
+
+class YtRestartOnceTest(FlowBase):
+    def at(self, d, h, m=0):
+        return int(datetime(2026, 12, d, h, m, tzinfo=self.tz).timestamp())
+
+    def test_restart_items_not_on_youtube(self):
+        db, sch = self.app.db, self.app.scheduler
+        db.set("burst_2212", "wait")
+        self.app.cfg["min_battle_value"] = 0
+        for n in ("rec_battle_01_dmg_7000", "rec_battle_02_dmg_8000", "rec_battle_03_dmg_9000",
+                  "rec_battle_04_dmg_9100"):
+            self.make_short(n)
+        sch.scan()
+        a, b, c, d = [i["id"] for i in db.items(order="id")]
+        err = {"youtube": {"status": "error", "error": "timed out"}, "tiktok": {"status": "ok"}}
+        db.update_item(a, status="failed", results=err)                     # падав на YouTube після 21.12
+        db.x("INSERT INTO history(ts, item_id, platform, result) VALUES (?,?,?,?)", (self.at(22, 3), a, "youtube", "error"))
+        db.update_item(b, status="publishing")                              # завис на «⏸ Пауза»
+        db.set(f"held:{b}", 1)
+        db.event(b, "approved", {})
+        db.update_item(c, status="posted", results={"youtube": {"status": "ok", "url": "u"}})   # уже на YouTube
+        db.update_item(d, status="failed", results=err)                     # старе, до 21.12 — не чіпаємо
+        db.x("INSERT INTO history(ts, item_id, platform, result) VALUES (?,?,?,?)", (self.at(19, 3), d, "youtube", "error"))
+        db.x("UPDATE events SET ts=? WHERE item_id=?", (self.at(19, 3), d))
+        sch.yt_restart_once(self.at(23, 9))
+        self.assertEqual(db.get("ytredo_2212"), f"{a},{b}")
+        self.assertEqual(db.get_item(a)["status"], "posted")
+        self.assertEqual(db.get_item(b)["status"], "posted")
+        self.assertIsNone(db.get(f"held:{b}"))
+        self.assertEqual(db.get_item(d)["status"], "failed")
+        sent = " ".join(str(m) for m in self.app.bot.tg.sent)
+        self.assertIn("Перезапускаю на YouTube 2 відео", sent)
+        sch.yt_restart_once(self.at(23, 10))                                # лише раз
+        self.assertEqual(db.get("ytredo_2212"), f"{a},{b}")
+
+    def test_waits_while_stopped(self):
+        self.app.db.set("stopped", "1")
+        self.app.scheduler.yt_restart_once(self.at(23, 9))
+        self.assertIsNone(self.app.db.get("ytredo_2212"))
+
+
+class PublisherStoresSessionTest(FlowBase):
+    def test_session_key_per_item(self):
+        fake = SimpleNamespace(key="youtube", publish=lambda path, meta: {"id": "V", "url": "u"})
+        self.make_short("rec_battle_01_dmg_7000")
+        self.app.scheduler.scan()
+        item = self.app.db.items()[0]
+        self.app.platforms["youtube"] = fake
+        self.app.publisher._publish_one_raw("youtube", item, PostMeta(yt_title="T"))
+        fake.save_upload({"uri": "U"})                      # Publisher дав платформі сховище саме цього відео
+        self.assertEqual(fake.load_upload(), {"uri": "U"})
+        self.assertEqual(json.loads(self.app.db.get(f"upload:youtube:{item['id']}")), {"uri": "U"})
+        fake.save_upload(None)
+        self.assertIsNone(fake.load_upload())
+
+
+if __name__ == "__main__":
+    unittest.main()

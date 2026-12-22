@@ -18,6 +18,17 @@ SCOPES = [
 ]
 
 
+def _net_errors() -> tuple:
+    """Обриви зв'язку (тайм-аут, скинуте з'єднання, DNS) — не відповідь YouTube."""
+    errs = [OSError, TimeoutError, ConnectionError]
+    try:
+        import httplib2
+        errs.append(httplib2.HttpLib2Error)
+    except ImportError:
+        pass
+    return tuple(errs)
+
+
 def _clean(text: str) -> str:
     return re.sub(r"[<>]", "", text or "")
 
@@ -202,6 +213,25 @@ class YouTube(Platform):
         return PublishError(f"YouTube HTTP {status}: {text[:300]}")
 
     # ---------- публікація ----------
+    UPLOAD_KEEP_S = 6 * 86400   # сеанс завантаження YouTube живе ~тиждень — продовжуємо, якщо молодший за 6 діб
+    RESUME_TRIES = 8            # обривів підряд в одній спробі, далі — помилка (наступна спроба продовжить)
+
+    def _remember(self, req, sig: dict) -> None:
+        """Адресу сеансу завантаження — в базу: повтор / перезапуск / «Продовжити» продовжать ТОЙ САМИЙ запис."""
+        uri = getattr(req, "resumable_uri", None)
+        if uri:
+            saved = self.load_upload() or {}
+            if saved.get("uri") != uri:
+                self.save_upload({"uri": uri, "at": time.time(), **sig})
+
+    def _wait(self, n: int) -> None:
+        for _ in range(min(300, 10 * 2 ** n) // 5):   # пауза перед продовженням; «Пауза»/«Стоп» — одразу
+            if self.should_stop():
+                raise Stopped("зупинено під час завантаження на YouTube")
+            self._sleep(5)
+
+    _sleep = staticmethod(time.sleep)
+
     def publish(self, video_path: str, meta) -> dict:
         from googleapiclient.errors import HttpError
         from googleapiclient.http import MediaFileUpload
@@ -237,18 +267,66 @@ class YouTube(Platform):
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "embeddable": True},
         }
         media = None
+        size = os.path.getsize(video_path) if os.path.exists(video_path) else 0
+        size_mb = size / 2**20
+        sig = {"file": os.path.basename(video_path), "size": size}
         try:
             yt = self._api()
-            media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
-            req = yt.videos().insert(part="snippet,status", body=body, media_body=media,
-                                     notifySubscribers=bool(self.pcfg.get("notify_subscribers", True)))
+
+            def new_request(resume: dict | None = None):
+                nonlocal media
+                if media is not None and getattr(media, "_fd", None):
+                    media._fd.close()
+                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
+                r = yt.videos().insert(part="snippet,status", body=body, media_body=media,
+                                       notifySubscribers=bool(self.pcfg.get("notify_subscribers", True)))
+                if resume:   # продовжуємо ТОЙ САМИЙ запис на YouTube — без нового «Обробка незабаром розпочнеться»
+                    r.resumable_uri = resume["uri"]
+                    r._in_error_state = True
+                return r
+
+            saved = self.load_upload() or {}
+            resumed = bool(saved.get("uri") and saved.get("file") == sig["file"] and saved.get("size") == size
+                           and time.time() - float(saved.get("at") or 0) < self.UPLOAD_KEEP_S)
+            if resumed:
+                log.info("YouTube: продовжую незавершене завантаження %s (а не нове)", sig["file"])
+            req = new_request(saved if resumed else None)
             resp = None
-            size_mb = os.path.getsize(video_path) / 2**20 if os.path.exists(video_path) else 0
+            fails = 0
             self.report(f"завантажую на YouTube ({size_mb:.0f} МБ)")
             while resp is None:
-                if self.should_stop():   # «⏸ Пауза» / «⛔ Стоп» — недовантажене відео на YouTube не з'являється
+                if self.should_stop():   # «⏸ Пауза» / «⛔ Стоп» — після «Продовжити» завантаження піде далі з того ж місця
                     raise Stopped("зупинено під час завантаження на YouTube")
-                status, resp = req.next_chunk(num_retries=5)
+                try:
+                    status, resp = req.next_chunk(num_retries=5)
+                except HttpError as e:
+                    code = getattr(getattr(e, "resp", None), "status", 0)
+                    if resumed and code in (400, 404, 410):    # старий сеанс завантаження вже не дійсний
+                        log.warning("YouTube: незавершене завантаження більше не дійсне (%s) — починаю заново", code)
+                        self.save_upload(None)
+                        resumed = False
+                        req = new_request()
+                        continue
+                    if code >= 500 and fails < self.RESUME_TRIES:
+                        self._remember(req, sig)
+                        fails += 1
+                        req._in_error_state = True
+                        self._wait(fails)
+                        continue
+                    raise
+                except _net_errors() as e:   # обрив / тайм-аут — продовжуємо той самий
+                    self._remember(req, sig)
+                    fails += 1
+                    if fails > self.RESUME_TRIES:
+                        raise PublishError(f"YouTube: зв'язок обривається ({e}). Завантаження продовжиться з того ж "
+                                           "місця при наступній спробі") from e
+                    log.warning("YouTube: обрив під час завантаження (%s) — продовжую з того ж місця (%d/%d)",
+                                e, fails, self.RESUME_TRIES)
+                    req._in_error_state = True
+                    self._wait(fails)
+                    continue
+                self._remember(req, sig)
+                fails = 0
                 if status:   # кожні 8 МБ — «живе» підтвердження для картки й «Статусу»
                     log.debug("YouTube upload %d%%", int(status.progress() * 100))
                     self.report(f"завантажую на YouTube ({size_mb:.0f} МБ)")
@@ -258,6 +336,7 @@ class YouTube(Platform):
             fd = getattr(media, "_fd", None)
             if fd:
                 fd.close()
+        self.save_upload(None)   # завантажено повністю
         vid = resp["id"]
         out = {"id": vid, "url": f"https://youtu.be/{vid}" if highlight else f"https://youtube.com/shorts/{vid}"}
         real = (resp.get("status") or {}).get("privacyStatus") or privacy

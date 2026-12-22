@@ -1,6 +1,7 @@
 """Публікація на всі платформи: незалежно, з повторними спробами, архівування, запис у json."""
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -22,6 +23,14 @@ IG_PENDING_SQL = ("status IN ('posted','publishing','failed') AND "
 # якщо процес перезапустився посеред першого очікування (до 10 хв) — фон підхопить той самий контейнер після цього
 INLINE_GRACE = 12 * 60
 IG_BUSY = ("processing", "ig_next")   # Instagram зайнятий цим шортсом — інші чекають (строго одне відео за раз)
+
+
+
+def _json_or_none(raw):
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
 
 
 class Publisher:
@@ -283,6 +292,9 @@ class Publisher:
             plat.current_item = item["id"]       # для журналу контейнерів Instagram
             plat.should_stop = lambda _i=item["id"]: app.db.get("stopped") == "1" or bool(app.db.get(f"held:{_i}"))
             plat.report = lambda phase, _i=item["id"]: self._report(_i, phase)
+            plat.load_upload = lambda _k=f"upload:{key}:{item['id']}": _json_or_none(app.db.get(_k))
+            plat.save_upload = lambda data, _k=f"upload:{key}:{item['id']}": app.db.set(
+                _k, None if data is None else json.dumps(data))
         except AttributeError:
             pass
         app.db.set(f"pubphase:{item['id']}", None)   # час етапу — від цієї спроби, а не від давньої

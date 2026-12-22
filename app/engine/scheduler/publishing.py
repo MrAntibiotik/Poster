@@ -86,7 +86,60 @@ class PublishingMixin:
             else:
                 self.db.set_slot(s["slot_at"], state="done")
         self._publish_overdue_approved(now)
+        self.yt_restart_once(now)
         self.run_burst(now)
+
+    # ------------------------------------------------------------------ разовий перезапуск YouTube (22.12)
+    YT_REDO = "ytredo_2212"
+    YT_REDO_SINCE = "2026-12-21T20:00:00+02:00"    # з початку масових публікацій
+    YT_REDO_DEADLINE = "2026-12-26T00:00:00+02:00"
+
+    def yt_restart_items(self, since: int) -> list[dict]:
+        """Відео, які з початку масових публікацій пробували викласти на YouTube (або «висять» у публікації /
+        на паузі), а на YouTube вони так і не вийшли."""
+        pub = self.app.publisher
+        tried = {r["item_id"] for r in self.db.q("SELECT DISTINCT item_id FROM history WHERE platform='youtube' "
+                                                 "AND ts>=? AND item_id IS NOT NULL", (since,))}
+        touched = {r["item_id"] for r in self.db.q("SELECT DISTINCT item_id FROM events WHERE ts>=? "
+                                                   "AND item_id IS NOT NULL", (since,))}
+        out = []
+        for it in self.db.items("status IN ('publishing','failed','posted')", order="slot_at IS NULL, slot_at, id"):
+            if "youtube" not in pub.targets(it) or pub.is_active(it["id"]):
+                continue
+            if (it["results"].get("youtube") or {}).get("status") in ("ok", "skipped", "manual"):
+                continue
+            stuck = it["status"] == "publishing" or self.db.get(f"held:{it['id']}")
+            if it["id"] in tried or (stuck and it["id"] in touched):
+                out.append(it)
+        return out
+
+    def yt_restart_once(self, now: int) -> None:
+        """ОДИН РАЗ (рішення користувача 22.12): усе, що з 21.12 так і не вийшло на YouTube, — знову на YouTube,
+        по одному. Пауза на цих відео знімається (ви попросили перезапустити всі)."""
+        from datetime import datetime
+        if self.db.get(self.YT_REDO) or self.db.get("stopped") == "1":
+            return                     # «⛔ Стоп публікацій» — почнемо після «Відновити»
+        if not (datetime.fromisoformat(self.YT_REDO_SINCE).timestamp() <= now
+                <= datetime.fromisoformat(self.YT_REDO_DEADLINE).timestamp()):
+            if now > datetime.fromisoformat(self.YT_REDO_DEADLINE).timestamp():
+                self.db.set(self.YT_REDO, "expired")
+            return
+        items = self.yt_restart_items(int(datetime.fromisoformat(self.YT_REDO_SINCE).timestamp()))
+        self.db.set(self.YT_REDO, ",".join(str(i["id"]) for i in items) or "none")
+        if not items:
+            log.info("Перезапуск YouTube: нічого не висить")
+            return
+        log.info("Перезапуск YouTube: %s", ", ".join(f"#{i['id']}" for i in items))
+        if hasattr(self.app.bot, "send"):
+            self.app.bot.send(
+                f"🔁 Перезапускаю на YouTube {len(items)} відео, які з 21.12 так і не вийшли: "
+                + ", ".join(f"#{i['id']}" for i in items) + ". По одному; недовантажене продовжиться з того ж "
+                "місця.\n\nЗаписи «Обробка незабаром розпочнеться» в YouTube Studio — це недовантажені старі "
+                "спроби, вони вже не оживуть: їх можна видалити (Studio → Контент → вибрати → Видалити назавжди).")
+        for it in items:
+            self.db.set(f"held:{it['id']}", None)
+            self.db.event(it["id"], "yt_restart", {})
+            self.app.publisher.start(it["id"])
 
     def _publish_overdue_approved(self, now: int) -> None:
         """Підтверджене відео, чий час минув, а публікація так і не почалась (слот уже «використано», час змінено
