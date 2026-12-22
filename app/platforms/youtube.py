@@ -195,7 +195,12 @@ class YouTube(Platform):
         try:
             import google_auth_httplib2
             import httplib2
-            http = google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=self.NET_TIMEOUT_S))
+            raw = httplib2.Http(timeout=self.NET_TIMEOUT_S)
+            # 308 у завантаженні YouTube — «шматок прийнято, давай далі», а не переадресація. Без цього httplib2
+            # кидав «Redirected but the response is missing a Location: header» на КОЖНОМУ шматку (стандартний
+            # build_http() з googleapiclient робить так само).
+            raw.redirect_codes = raw.redirect_codes - {308}
+            http = google_auth_httplib2.AuthorizedHttp(creds, http=raw)
             return build("youtube", "v3", http=http, cache_discovery=False)
         except ImportError:
             return build("youtube", "v3", credentials=creds, cache_discovery=False)

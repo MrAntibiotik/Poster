@@ -153,3 +153,20 @@ class PublisherStoresSessionTest(FlowBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class YtHttpTest(unittest.TestCase):
+    def test_308_is_not_a_redirect(self):
+        """Без цього кожен шматок завантаження падав «Redirected but the response is missing a Location»."""
+        import googleapiclient.discovery as d
+        yt = YouTube({"platforms": {"youtube": {}}, "paths": {"tokens": "/tmp"}, "secrets": {}})
+        yt._creds = lambda: SimpleNamespace()
+        seen, orig = {}, d.build
+        d.build = lambda *a, **k: seen.update(k)
+        try:
+            yt._api()
+        finally:
+            d.build = orig
+        raw = seen["http"].http
+        self.assertNotIn(308, raw.redirect_codes)
+        self.assertEqual(raw.timeout, YouTube.NET_TIMEOUT_S)
