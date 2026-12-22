@@ -209,3 +209,48 @@ class WarnOnCardTest(FlowBase):
         self.assertIn("⚠️", seen["card"])
         self.assertIn("обрив зв&#x27;язку з YouTube", seen["card"])
         self.assertEqual(self.app.bot._warn_text(item["id"]), "")    # вийшло — попередження зникло
+
+
+class YtQuotaTest(unittest.TestCase):
+    def test_daily_upload_quota_waits_until_pacific_midnight(self):
+        import httplib2
+        from googleapiclient.errors import HttpError
+        from app.platforms.base import RateLimited
+        from app.platforms.youtube import _next_pacific_midnight
+        e = HttpError(httplib2.Response({"status": 429}),
+                      b"Quota exceeded for quota metric 'Video Uploads' and limit 'Video Uploads per day'")
+        r = YouTube._http_error(e)
+        self.assertIsInstance(r, RateLimited)
+        self.assertGreater(r.retry_at, time.time())
+        self.assertLessEqual(r.retry_at - time.time(), 86400 + 600)
+        # 22.12 08:54 за Києвом (=22.12 06:54 UTC) → скидання 22.12 08:00 UTC (10:00 за Києвом)
+        at = datetime(2026, 12, 22, 6, 54, tzinfo=__import__("datetime").timezone.utc).timestamp()
+        self.assertEqual(_next_pacific_midnight(at), int(datetime(2026, 12, 22, 8, 0,
+                                                                  tzinfo=__import__("datetime").timezone.utc).timestamp()))
+
+
+class CleanStaleFailedTest(FlowBase):
+    def test_failed_card_dropped_when_republishing(self):
+        db, bot = self.app.db, self.app.bot
+        self.make_short("rec_battle_01_dmg_7000")
+        self.app.scheduler.scan()
+        item = db.items()[0]
+        db.update_item(item["id"], status="failed", results={"youtube": {"status": "error", "error": "x"}})
+        db.set(f"keep:42:failed{item['id']}", 777)
+        self.assertTrue(bot._failed_still_actual(item["id"]))
+        self.app.publisher.sync = False
+        self.app.publisher._drain = lambda: None
+        self.app.publisher.start(item["id"])
+        self.assertIsNone(db.get(f"keep:42:failed{item['id']}"))       # повтор почався — стару картку прибрано
+        self.assertIn(777, bot.tg.deleted)
+        self.assertFalse(bot._failed_still_actual(item["id"]))
+
+    def test_tt_caption_button_and_expiry(self):
+        db, bot = self.app.db, self.app.bot
+        db.set("keep:42:ttcap5", 555)
+        db.set("ttcap_at:5", 1000)
+        bot.drop_old_tt_captions(1000 + 3600)
+        self.assertEqual(db.get("keep:42:ttcap5"), "555")
+        bot.drop_old_tt_captions(1000 + 86400)
+        self.assertIsNone(db.get("keep:42:ttcap5"))
+        self.assertIsNone(db.get("ttcap_at:5"))

@@ -141,6 +141,11 @@ class CallbacksMixin:
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)
             return self.highlight_button(chat, target, action, answer)
+        if action == "ttok":   # підпис TikTok використано — прибираємо з чату
+            if self.role(chat) != "admin":
+                return answer("⛔ Лише для адміністратора", True)
+            answer("✅ Прибрано")
+            return self.drop_tt_caption(target)
         if action in ("ttredo", "ttredoall"):
             if self.role(chat) != "admin":
                 return answer("⛔ Лише для адміністратора", True)

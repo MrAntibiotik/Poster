@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from .base import Platform, PublishError, Stopped, TokenExpired
+from .base import Platform, PublishError, RateLimited, Stopped, TokenExpired
 
 log = logging.getLogger("youtube")
 
@@ -16,6 +16,19 @@ SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
 ]
+
+
+def _next_pacific_midnight(now: float | None = None) -> int:
+    """Коли YouTube скидає денні ліміти: північ за тихоокеанським часом."""
+    from datetime import datetime, timedelta, timezone
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/Los_Angeles")
+    except Exception:  # noqa: BLE001 — на Windows без tzdata: зимовий час (UTC−8)
+        tz = timezone(timedelta(hours=-8))
+    dt = datetime.fromtimestamp(now if now is not None else time.time(), tz)
+    nxt = (dt + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(nxt.timestamp())
 
 
 def _net_errors() -> tuple:
@@ -211,6 +224,12 @@ class YouTube(Platform):
         text = str(e)
         if status == 401:
             return TokenExpired(f"YouTube 401: {text[:200]}")
+        if status == 429 and "quota" not in text.lower() and "upload" not in text.lower():
+            return RateLimited("YouTube: забагато запитів — повторю за 15 хв", int(time.time()) + 900)
+        if status == 429 or "Video Uploads per day" in text or "uploadLimitExceeded" in text:
+            # денний ліміт завантажень YouTube — до скидання (опівночі за тихоокеанським часом) не смикаємо
+            return RateLimited("YouTube: вичерпано денний ліміт завантажень відео. Продовжу сам після "
+                               "скидання ліміту (близько 10:00 за Києвом)", _next_pacific_midnight() + 300)
         if "quotaExceeded" in text:
             return PublishError("Вичерпано денну квоту YouTube API (скидається опівночі за тихоокеанським часом)")
         if "uploadLimitExceeded" in text:

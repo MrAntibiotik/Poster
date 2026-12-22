@@ -102,7 +102,9 @@ class ChatMixin:
         service = ("kbd", "reauth_", "failed", "acc")  # лише невирішені службові; аналітика/звіти — ні
         for r in self.db.q("SELECT key, value FROM kv WHERE key LIKE ?", (f"keep:{chat_id}:%",)):
             kind = r["key"].split(":", 2)[2]
-            if r["value"] and str(r["value"]).isdigit() and kind.startswith(service):
+            if kind.startswith("failed") and kind[6:].isdigit() and not self._failed_still_actual(int(kind[6:])):
+                self.db.set(r["key"], None)   # відео вже повторюється / вийшло — стара «⚠️ Не опубліковано» геть
+            elif r["value"] and str(r["value"]).isdigit() and kind.startswith(service):
                 keep.add(int(r["value"]))
             elif not kind.startswith(service):
                 self.db.set(r["key"], None)  # старі «лишати останню аналітику/звіт» — більше не діють
@@ -130,6 +132,12 @@ class ChatMixin:
         self.db.set(f"eph:{chat_id}", None)
         self.db.set(f"trash:{chat_id}", None)
         return len(ids)
+
+    def _failed_still_actual(self, item_id: int) -> bool:
+        item = self.db.get_item(item_id)
+        if not item or self.app.publisher.is_active(item_id) or item["status"] not in ("failed", "posted"):
+            return False
+        return bool(item["status"] == "failed" or self.failed_errors(item))
 
     def ephemeral(self, chat_id: int, msg, ttl: int = REPLY_TTL) -> None:
         mid = msg.get("message_id") if isinstance(msg, dict) else msg

@@ -89,6 +89,8 @@ class Publisher:
             self.waiting.append(item_id)
             ahead = len(self.waiting) - 1 + (1 if self.running is not None else 0)
         self.app.db.update_item(item_id, status="publishing")
+        if hasattr(self.app.bot, "drop_failed_card"):
+            self.app.bot.drop_failed_card(item_id)   # стара «⚠️ Не опубліковано» — неактуальна; не вийде знову — прийде нова
         if ahead:
             log.info("#%s: у черзі публікацій (%s-й) — шортси публікуються по одному", item_id, ahead + 1)
             if hasattr(self.app.bot, "refresh"):
@@ -390,12 +392,16 @@ class Publisher:
     def _tiktok_caption(self, item: dict, meta) -> None:
         """Чернетка TikTok приходить без підпису (API не дозволяє) — надсилаємо підпис, щоб скопіювати одним дотиком."""
         from html import escape
+        text = (f"🎵 <b>TikTok: чернетка #{item['id']} у вхідних</b>\n"
+                "Відкрийте сповіщення TikTok, <b>видаліть хештег, який TikTok додав сам</b>, вставте підпис "
+                "(натисніть на текст нижче — скопіюється) і «Опублікувати»:\n\n"
+                f"<code>{escape(meta.tiktok_text[:2200])}</code>\n\n"
+                "<i>Зникне після «✅ Опублікував» або саме за добу.</i>")
+        kb = {"inline_keyboard": [[{"text": "✅ Опублікував — прибрати", "callback_data": f"ttok:{item['id']}"}]]}
         try:
-            self.app.bot.send(f"🎵 <b>TikTok: чернетка #{item['id']} у вхідних</b>\n"
-                              "Відкрийте сповіщення TikTok, <b>видаліть хештег, який TikTok додав сам</b>, вставте підпис "
-                              "(натисніть на текст нижче — скопіюється) і «Опублікувати»:\n\n"
-                              f"<code>{escape(meta.tiktok_text[:2200])}</code>",
-                              html_mode=True, keep=f"ttcap{item['id']}")   # не зникає, доки не опублікуєте
+            for cid in self.app.bot.admins():
+                self.app.bot.say(cid, text, True, reply_markup=kb, keep=f"ttcap{item['id']}")
+            self.app.db.set(f"ttcap_at:{item['id']}", now_ts())
         except Exception as e:  # noqa: BLE001
             log.warning("#%s tiktok: не вдалося надіслати підпис: %s", item["id"], e)
 

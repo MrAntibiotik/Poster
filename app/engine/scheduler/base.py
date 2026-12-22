@@ -46,6 +46,8 @@ class BaseMixin:
         if not stopped:
             self.process_due_slots(now)
             self.process_notifications(now)
+        if hasattr(self.app.bot, "drop_old_tt_captions"):
+            self.app.bot.drop_old_tt_captions(now)      # підписи для чернеток TikTok — не довше доби
         self.maybe_daily_report(now)
         self.maybe_stats(now)
         self.maybe_health_check(now)

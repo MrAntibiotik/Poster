@@ -34,6 +34,24 @@ class FailedMixin:
                 continue
             self.say(cid, self.failed_text(item), reply_markup=self.retry_keyboard(item_id), keep=f"failed{item_id}")
 
+    def drop_tt_caption(self, item_id: int) -> None:
+        """Підпис для чернетки TikTok більше не потрібен (опубліковано або минула доба)."""
+        for cid in self.admins():
+            key = f"keep:{cid}:ttcap{item_id}"
+            mid = self.db.get(key)
+            if mid and str(mid).isdigit():
+                self._delete(cid, [int(mid)])
+            self.db.set(key, None)
+        self.db.set(f"ttcap_at:{item_id}", None)
+
+    def drop_old_tt_captions(self, now: int, max_age: int = 86400) -> None:
+        for r in self.db.q("SELECT key, value FROM kv WHERE key LIKE 'ttcap_at:%' AND value IS NOT NULL"):
+            try:
+                if now - int(float(r["value"])) >= max_age:
+                    self.drop_tt_caption(int(r["key"].split(":", 1)[1]))
+            except ValueError:
+                self.db.set(r["key"], None)
+
     def drop_failed_card(self, item_id: int) -> None:
         for cid in self.admins():
             key = f"keep:{cid}:failed{item_id}"
