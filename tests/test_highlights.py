@@ -241,6 +241,32 @@ class YouTubeHighlightBody(unittest.TestCase):
         self.assertNotIn("#shorts", (sent["snippet"]["title"] + sent["snippet"]["description"]).lower())
         self.assertEqual(sent["status"]["privacyStatus"], "unlisted")
 
+    def test_youtube_upload_reports_progress(self):
+        """Кожен шматок завантаження — «живе» підтвердження (картка не пише «можливо, зависло»)."""
+        from types import SimpleNamespace
+        from app.core.meta import PostMeta
+        from app.platforms.youtube import YouTube
+        yt = YouTube({"platforms": {"youtube": {}}, "paths": {"tokens": "/tmp"}, "secrets": {}})
+        beats = []
+        yt.report = beats.append
+        chunks = iter([(SimpleNamespace(progress=lambda: 0.3), None), (SimpleNamespace(progress=lambda: 0.7), None),
+                       (None, {"id": "V"})])
+
+        class Req:
+            def next_chunk(self, num_retries=0):
+                return next(chunks)
+
+        yt._api = lambda: SimpleNamespace(videos=lambda: SimpleNamespace(insert=lambda **k: Req()))
+        import googleapiclient.http as gh
+        orig = gh.MediaFileUpload
+        gh.MediaFileUpload = lambda *a, **k: SimpleNamespace(_fd=None)
+        try:
+            yt.publish("x.mp4", PostMeta(yt_title="T", yt_description="D"))
+        finally:
+            gh.MediaFileUpload = orig
+        self.assertEqual(len(beats), 3)
+        self.assertTrue(all(b.startswith("завантажую на YouTube") for b in beats))
+
 
 if __name__ == "__main__":
     unittest.main()

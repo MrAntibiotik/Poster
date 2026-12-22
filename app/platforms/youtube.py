@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 
@@ -174,10 +175,19 @@ class YouTube(Platform):
             self.token_file.write_text(creds.to_json(), encoding="utf-8")
         return creds
 
+    NET_TIMEOUT_S = 120   # без відповіді YouTube 2 хв — обрив і повтор шматка, а не вічне очікування
+
     def _api(self):
         from googleapiclient.discovery import build
 
-        return build("youtube", "v3", credentials=self._creds(), cache_discovery=False)
+        creds = self._creds()
+        try:
+            import google_auth_httplib2
+            import httplib2
+            http = google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=self.NET_TIMEOUT_S))
+            return build("youtube", "v3", http=http, cache_discovery=False)
+        except ImportError:
+            return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
     @staticmethod
     def _http_error(e) -> Exception:
@@ -233,10 +243,13 @@ class YouTube(Platform):
             req = yt.videos().insert(part="snippet,status", body=body, media_body=media,
                                      notifySubscribers=bool(self.pcfg.get("notify_subscribers", True)))
             resp = None
+            size_mb = os.path.getsize(video_path) / 2**20 if os.path.exists(video_path) else 0
+            self.report(f"завантажую на YouTube ({size_mb:.0f} МБ)")
             while resp is None:
-                status, resp = req.next_chunk(num_retries=3)
-                if status:
+                status, resp = req.next_chunk(num_retries=5)
+                if status:   # кожні 8 МБ — «живе» підтвердження для картки й «Статусу»
                     log.debug("YouTube upload %d%%", int(status.progress() * 100))
+                    self.report(f"завантажую на YouTube ({size_mb:.0f} МБ)")
         except HttpError as e:
             raise self._http_error(e) from e
         finally:  # інакше на Windows файл лишається заблокованим і не переноситься в posted/
