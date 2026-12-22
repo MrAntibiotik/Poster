@@ -214,6 +214,9 @@ class YouTube(Platform):
 
     # ---------- публікація ----------
     UPLOAD_KEEP_S = 6 * 86400   # сеанс завантаження YouTube живе ~тиждень — продовжуємо, якщо молодший за 6 діб
+    # Шматок одного запиту. Ціле відео одним запитом — обрив на 99% = усе заново (і без «живих» підтверджень).
+    # 8 МБ для хайлайта на 3,5 ГБ — понад 400 запитів; 64 МБ — ~55. Шортс (до ~60 МБ) іде одним шматком.
+    CHUNK_MB = 64
     RESUME_TRIES = 8            # обривів підряд в одній спробі, далі — помилка (наступна спроба продовжить)
 
     def _remember(self, req, sig: dict) -> None:
@@ -277,7 +280,8 @@ class YouTube(Platform):
                 nonlocal media
                 if media is not None and getattr(media, "_fd", None):
                     media._fd.close()
-                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
+                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=self.CHUNK_MB * 1024 * 1024,
+                                        resumable=True)
                 r = yt.videos().insert(part="snippet,status", body=body, media_body=media,
                                        notifySubscribers=bool(self.pcfg.get("notify_subscribers", True)))
                 if resume:   # продовжуємо ТОЙ САМИЙ запис на YouTube — без нового «Обробка незабаром розпочнеться»
@@ -327,8 +331,8 @@ class YouTube(Platform):
                     continue
                 self._remember(req, sig)
                 fails = 0
-                if status:   # кожні 8 МБ — «живе» підтвердження для картки й «Статусу»
-                    log.debug("YouTube upload %d%%", int(status.progress() * 100))
+                if status:   # кожен шматок — «живе» підтвердження для картки й «Статусу»
+                    log.info("YouTube: завантажено %d%% з %.0f МБ", int(status.progress() * 100), size_mb)
                     self.report(f"завантажую на YouTube ({size_mb:.0f} МБ)")
         except HttpError as e:
             raise self._http_error(e) from e
