@@ -322,6 +322,7 @@ class YouTube(Platform):
                     if code >= 500 and fails < self.RESUME_TRIES:
                         self._remember(req, sig)
                         fails += 1
+                        self.warn(f"YouTube відповів {code} — продовжую з того ж місця ({fails}/{self.RESUME_TRIES})")
                         req._in_error_state = True
                         self._wait(fails)
                         continue
@@ -334,6 +335,8 @@ class YouTube(Platform):
                                            "місця при наступній спробі") from e
                     log.warning("YouTube: обрив під час завантаження (%s) — продовжую з того ж місця (%d/%d)",
                                 e, fails, self.RESUME_TRIES)
+                    self.warn(f"обрив зв'язку з YouTube ({str(e)[:120]}) — продовжую з того ж місця "
+                              f"({fails}/{self.RESUME_TRIES})")
                     req._in_error_state = True
                     self._wait(fails)
                     continue

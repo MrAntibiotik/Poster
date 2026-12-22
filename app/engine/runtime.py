@@ -151,6 +151,8 @@ class App:
             elif cur:
                 phase = self.bot._phase_text(it["id"]) if hasattr(self.bot, "_phase_text") else "вантажиться"
                 state = f"{NAMES.get(cur, cur)} — {phase}" + (f", спроба {tr}" if tr else "")
+                if hasattr(self.bot, "_warn_text"):
+                    state += self.bot._warn_text(it["id"])
             else:
                 state = "готується"
             out.append(f"• {name} — {state}{ok}")

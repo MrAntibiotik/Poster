@@ -51,6 +51,7 @@ class Platform:
     should_stop = staticmethod(lambda: False)   # Publisher підставляє перевірку «⛔ Стоп публікацій»
     report = staticmethod(lambda phase: None)    # Publisher підставляє: етап публікації для картки («обробка…»)
     # Publisher підставляє: збережений стан незавершеного завантаження цього відео (dict або None) і запис його
+    warn = staticmethod(lambda text: None)       # Publisher підставляє: збій, який ми самі долаємо, — на картку відео
     load_upload = staticmethod(lambda: None)
     save_upload = staticmethod(lambda data: None)
 

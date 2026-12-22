@@ -212,6 +212,7 @@ class Publisher:
             self._write_json(item["json"], item, results, "post_failed", now)
             db.event(item_id, "publish_failed", {"title": meta.yt_title, "failed": failed})
         db.set(f"ignored:{item_id}", None)
+        db.set(f"pubwarn:{item_id}", None)    # публікація завершилась — підсумок і так на картці
         app.bot.refresh(item_id)
         db.set("last_activity", now_ts())  # після публікації ПК ще кілька хвилин не засне
         if ok and hasattr(app.bot, "drop_all_texts"):
@@ -292,12 +293,14 @@ class Publisher:
             plat.current_item = item["id"]       # для журналу контейнерів Instagram
             plat.should_stop = lambda _i=item["id"]: app.db.get("stopped") == "1" or bool(app.db.get(f"held:{_i}"))
             plat.report = lambda phase, _i=item["id"]: self._report(_i, phase)
+            plat.warn = lambda text, _i=item["id"]: self._warn(_i, text)
             plat.load_upload = lambda _k=f"upload:{key}:{item['id']}": _json_or_none(app.db.get(_k))
             plat.save_upload = lambda data, _k=f"upload:{key}:{item['id']}": app.db.set(
                 _k, None if data is None else json.dumps(data))
         except AttributeError:
             pass
         app.db.set(f"pubphase:{item['id']}", None)   # час етапу — від цієї спроби, а не від давньої
+        app.db.set(f"pubwarn:{item['id']}", None)    # збої попередньої публікації — неактуальні
         self._report(item["id"], "завантажую")
         if key == "instagram" and hasattr(plat, "upload_only") and not app.cfg.get("dry_run"):
             if app.db.get("stopped") == "1" or app.db.get(f"held:{item['id']}"):
@@ -325,6 +328,7 @@ class Publisher:
                                  item["mp4"], Path(item["mp4"]).stat().st_size / 1024 / 1024)
                     r = plat.publish(item["mp4"], meta)
                 log.info("#%s %s: опубліковано %s", item["id"], key, r.get("url"))
+                app.db.set(f"pubwarn:{item['id']}", None)
                 if key == "tiktok" and r.get("inbox"):
                     self._tiktok_caption(item, meta)
                 if hasattr(app.bot, "resolve"):
@@ -352,6 +356,7 @@ class Publisher:
                 if "не прийняв відео" in str(e) or getattr(e, "permanent", False):
                     break  # Instagram уже перепробував усі варіанти файлу — повторювати все ще раз марно
                 if i < attempts:
+                    self._warn(item["id"], f"спроба {i}/{attempts} не вдалась: {str(e)[:200]} — повторю")
                     app.db.set(f"pubtry:{item['id']}:{key}", f"{i + 1}/{attempts}")
                     self.sleep(pause)
         app.db.set(f"pubtry:{item['id']}:{key}", None)
@@ -857,6 +862,15 @@ class Publisher:
         if hasattr(self.app.bot, "refresh"):
             try:
                 self.app.bot.refresh(item["id"])
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _warn(self, item_id: int, text: str) -> None:
+        """Збій, який програма долає сама (обрив, повтор), — видно на картці відео й у «Статусі», а не лише в журналі."""
+        self.app.db.set(f"pubwarn:{item_id}", json.dumps({"text": text, "ts": now_ts()}, ensure_ascii=False))
+        if hasattr(self.app.bot, "refresh"):
+            try:
+                self.app.bot.refresh(item_id)
             except Exception:  # noqa: BLE001
                 pass
 

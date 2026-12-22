@@ -186,3 +186,26 @@ class YtHttpTest(unittest.TestCase):
         raw = seen["http"].http
         self.assertNotIn(308, raw.redirect_codes)
         self.assertEqual(raw.timeout, YouTube.NET_TIMEOUT_S)
+
+
+class WarnOnCardTest(FlowBase):
+    def test_warning_shown_and_cleared(self):
+        db = self.app.db
+        self.make_short("rec_battle_01_dmg_7000")
+        self.app.scheduler.scan()
+        item = db.items()[0]
+        seen = {}
+
+        def publish(path, meta):
+            fake.warn("обрив зв'язку з YouTube — продовжую з того ж місця (1/8)")
+            seen["card"] = self.app.bot._warn_text(item["id"])
+            return {"id": "V", "url": "u"}
+        fake = SimpleNamespace(key="youtube", publish=publish)
+        self.app.platforms["youtube"] = fake
+        self.app.cfg["dry_run"] = False
+        self.app.publisher._ensure_file = lambda it: it
+        res = self.app.publisher._publish_one_raw("youtube", item, PostMeta(yt_title="T"))
+        self.assertEqual(res["status"], "ok")
+        self.assertIn("⚠️", seen["card"])
+        self.assertIn("обрив зв&#x27;язку з YouTube", seen["card"])
+        self.assertEqual(self.app.bot._warn_text(item["id"]), "")    # вийшло — попередження зникло

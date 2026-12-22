@@ -207,6 +207,18 @@ class CardsMixin:
                     "можливо, зависло: «⛔ Стоп» і «🔁 Повторити»")
         return f"⏳ {esc(ph['phase'])}{dur} (перевірено {beat})"
 
+    def _warn_text(self, item_id: int) -> str:
+        """Останній збій, який програма долає сама (обрив зв'язку, невдала спроба), — окремим рядком."""
+        import json as _json
+        try:
+            w = _json.loads(self.db.get(f"pubwarn:{item_id}") or "{}")
+        except ValueError:
+            w = {}
+        if not w.get("text") or now_ts() - int(w.get("ts") or 0) > 3 * 3600:
+            return ""
+        at = local_dt(self.cfg, int(w["ts"])).strftime("%H:%M")
+        return f"\n   ⚠️ {at}: {esc(w['text'])}"
+
     def _results(self, item: dict, publishing: bool = False) -> str:
         from app.insights.reports import ICONS, explain_error
         lines = []
@@ -223,7 +235,8 @@ class CardsMixin:
                 continue
             if p == current:  # саме зараз публікується (стару помилку не показуємо — вона може вже не бути актуальною)
                 tr = self.db.get(f"pubtry:{item['id']}:{p}")
-                lines.append(f"{icon} {NAMES[p]} — {self._phase_text(item['id'])}" + (f" (спроба {tr})" if tr else ""))
+                lines.append(f"{icon} {NAMES[p]} — {self._phase_text(item['id'])}" + (f" (спроба {tr})" if tr else "")
+                             + self._warn_text(item["id"]))
                 continue
             if in_work and p in targets and (not r or r.get("status") != "ok"):
                 lines.append(f"{icon} {NAMES[p]} — ⏳ далі")   # стара помилка неактуальна: платформа ще попереду
