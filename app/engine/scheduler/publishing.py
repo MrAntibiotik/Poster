@@ -146,6 +146,31 @@ class PublishingMixin:
             self.app.bot.send(f"🚀 Разова публікація: підтверджених шортсів — {n_s}, хайлайтів — {len(items) - n_s}. "
                               "Публікую по одному, пауза 5 хв між відео.")
 
+    def burst_status(self, now: int) -> str:
+        """Рядок для «🕐 Статус»: як іде разова публікація (порожньо — її не було)."""
+        st = self.db.get(self.BURST)
+        if not st or st == "wait":
+            return ""
+        tried = [x for x in (self.db.get("burst_tried") or "").split(",") if x]
+        posted = sum(1 for x in tried if (self.db.get_item(int(x)) or {}).get("status") == "posted")
+        if st == "done":
+            return f"🚀 Разова публікація завершена: випущено {posted} з {len(tried)}."
+        if st == "expired":
+            return "🚀 Разова публікація не запускалась (оновлення прийшло після 22.12 14:00)."
+        left = len(self.burst_items())
+        why = ""
+        if self.db.get("stopped") == "1":
+            why = " — ⛔ зупинено кнопкою «Стоп публікацій»"
+        elif (self.cfg.get("power") or {}).get("hold_during_stream") and self.stream_reason(now):
+            why = " — чекає кінця стріму"
+        elif self.db.get("burst_last"):
+            why = f" — зараз публікується #{self.db.get('burst_last')}"
+        else:
+            nxt = int(float(self.db.get("burst_next") or 0))
+            if nxt > now:
+                why = f" — наступне через {max(1, (nxt - now + 59) // 60)} хв"
+        return f"🚀 Разова публікація йде: випущено {posted}, залишилось {left}{why}."
+
     def run_burst(self, now: int) -> None:
         self.start_burst(now)
         if self.db.get(self.BURST) != "on" or self.db.get("stopped") == "1":

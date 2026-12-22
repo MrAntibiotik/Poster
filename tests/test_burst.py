@@ -45,6 +45,16 @@ class BurstTest(FlowBase):
         self.assertEqual(db.get_item(self.c)["status"], "queued")    # непідтверджений шортс — не чіпали
         sent = " ".join(str(m) for m in self.app.bot.tg.sent)
         self.assertIn("Разова публікація", sent)
+        self.assertIn("завершена: випущено 3 з 3", self.app.scheduler.burst_status(self.at(22, 22)))
+
+    def test_status_while_running(self):
+        tick = self.app.scheduler.tick
+        tick(self.at(22, 0))
+        tick(self.at(22, 1))
+        st = self.app.scheduler.burst_status(self.at(22, 2))
+        self.assertIn("випущено 1, залишилось 2", st)
+        self.assertIn("наступне через", st)
+        self.assertIn("Разова публікація йде", self.app.status_text())
 
     def test_not_after_deadline(self):
         self.app.scheduler.tick(self.at(15, 0, d=22))

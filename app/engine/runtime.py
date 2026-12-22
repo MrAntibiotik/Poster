@@ -175,7 +175,8 @@ class App:
 
     def status_text(self) -> str:
         now = now_ts()
-        lines = self.now_lines(now) + ["", "🕐 <b>Найближчі слоти</b>"]
+        burst = self.scheduler.burst_status(now)
+        lines = self.now_lines(now) + ([burst] if burst else []) + ["", "🕐 <b>Найближчі слоти</b>"]
         kinds = {"notified": "⏳ чекає підтвердження", "approved": "👍 підтверджено", "publishing": "⏫ публікується",
                  "planned": "📦 з черги"}
         for s in self.scheduler.slot_plan(now, 6):
