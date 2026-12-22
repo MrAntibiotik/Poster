@@ -82,11 +82,19 @@ class Publisher:
         if self.app.db.get(f"held:{item_id}"):
             log.info("#%s на паузі — не публікую, доки не натиснуть «▶️ Продовжити»", item_id)
             return
+        it = self.app.db.get_item(item_id)
+        is_hl = bool(it and it.get("kind") == "highlight")
         with self._lock:
             if item_id in self.active:
                 return
             self.active.add(item_id)
-            self.waiting.append(item_id)
+            pos = len(self.waiting)
+            if not is_hl:   # рішення користувача 22.12: спершу шортси, хайлайти (довгі, по кілька ГБ) — після них
+                for n, w in enumerate(self.waiting):
+                    if (self.app.db.get_item(w) or {}).get("kind") == "highlight":
+                        pos = n
+                        break
+            self.waiting.insert(pos, item_id)
             ahead = len(self.waiting) - 1 + (1 if self.running is not None else 0)
         self.app.db.update_item(item_id, status="publishing")
         if hasattr(self.app.bot, "drop_failed_card"):
@@ -225,6 +233,7 @@ class Publisher:
             app.bot.drop_failed_card(item_id)  # усе вийшло — окреме повідомлення про невдачу більше не потрібне
         single_ig = (app.cfg["platforms"].get("instagram") or {}).get("single_attempt", True)
         limited = [results[k]["retry_at"] for k in failed if results.get(k, {}).get("retry_at")
+                   and not results[k].get("yt_limit")   # денний ліміт YouTube — усі разом після скидання (yt_wake)
                    and not (k == "instagram" and single_ig)]   # діагностичний режим: Instagram без автоповторів
         if limited:
             self._retry_after_limit(item_id, max(limited) + 120)
@@ -318,7 +327,7 @@ class Publisher:
             blk = int(float(app.db.get("yt_blocked_until") or 0))
             if blk > now_ts():   # денний ліміт YouTube уже вичерпано — не смикаємо, повтор після скидання
                 at = local_dt(app.cfg, blk).strftime("%d.%m %H:%M")
-                return {"status": "error", "attempts": 0, "retry_at": blk,
+                return {"status": "error", "attempts": 0, "retry_at": blk, "yt_limit": True,
                         "error": f"YouTube: вичерпано денний ліміт завантажень — чекаю скидання ({at})"}
         for i in range(1, attempts + 1):
             if app.db.get("stopped") == "1" or app.db.get(f"held:{item['id']}"):
@@ -353,8 +362,10 @@ class Publisher:
             except RateLimited as e:
                 # повтори одразу лише подовжують блокування — публікація піде сама після паузи
                 log.warning("#%s %s: %s", item["id"], key, e)
-                if key == "youtube":
+                if key == "youtube" and "денний ліміт" in str(e):
                     self._yt_limit(e.retry_at)
+                    return {"status": "error", "attempts": i, "error": str(e)[:500], "retry_at": e.retry_at,
+                            "yt_limit": True}
                 app.db.set(f"pubtry:{item['id']}:{key}", None)
                 app.db.event(item["id"], "platform_error", {"platform": key, "error": str(e)})
                 return {"status": "error", "attempts": i, "error": str(e)[:500], "retry_at": e.retry_at}
@@ -888,6 +899,7 @@ class Publisher:
         """Денний ліміт YouTube: одне повідомлення в чат (а не «Не опубліковано» на кожне відео) і пауза до скидання."""
         first = int(float(self.app.db.get("yt_blocked_until") or 0)) < now_ts()
         self.app.db.set("yt_blocked_until", until)
+        self.app.db.set("yt_wake", until)          # після скидання — усі відео для YouTube разом у чергу
         if first and hasattr(self.app.bot, "send"):
             at = local_dt(self.app.cfg, until).strftime("%d.%m %H:%M")
             self.app.bot.send(f"⏸ YouTube: вичерпано денний ліміт завантажень. Відео для YouTube чекають до {at} і "

@@ -86,8 +86,40 @@ class PublishingMixin:
             else:
                 self.db.set_slot(s["slot_at"], state="done")
         self._publish_overdue_approved(now)
+        self.yt_wake(now)
         self.yt_restart_once(now)
         self.run_burst(now)
+
+    def yt_wake(self, now: int) -> None:
+        """Денний ліміт YouTube скинуто — усе, що на нього чекало, у чергу публікацій разом
+        (шортси спершу, хайлайти після них; публікуються по одному)."""
+        if not self.db.get("ytlimit_migr_2212"):   # один раз: повтори, заплановані до 211 поодинці, — разом після скидання
+            self.db.set("ytlimit_migr_2212", "1")
+            found = False
+            for it in self.db.items("status IN ('failed','posted','publishing')"):
+                r = it["results"].get("youtube") or {}
+                if r.get("status") == "error" and "денний ліміт" in str(r.get("error") or ""):
+                    self.db.update_item(it["id"], results={**it["results"], "youtube": {**r, "yt_limit": True}})
+                    self.db.x("UPDATE slots SET state='done' WHERE state='retry' AND item_id=?", (it["id"],))
+                    found = True
+            if found and not self.db.get("yt_wake"):
+                from app.platforms.youtube import _next_pacific_midnight
+                self.db.set("yt_wake", max(int(float(self.db.get("yt_blocked_until") or 0)),
+                                           _next_pacific_midnight(now) + 300))
+        wake = int(float(self.db.get("yt_wake") or 0))
+        if not wake or now < wake:
+            return
+        self.db.set("yt_wake", None)
+        pub = self.app.publisher
+        items = [it for it in self.db.items("status IN ('failed','posted','publishing')", order="slot_at IS NULL, slot_at, id")
+                 if (it["results"].get("youtube") or {}).get("yt_limit")
+                 and (it["results"].get("youtube") or {}).get("status") == "error"
+                 and not pub.is_active(it["id"]) and not self.db.get(f"held:{it['id']}")]
+        items.sort(key=lambda i: i.get("kind") == "highlight")
+        if items:
+            log.info("Ліміт YouTube скинуто — у черзі: %s", ", ".join(f"#{i['id']}" for i in items))
+        for it in items:
+            pub.start(it["id"])
 
     # ------------------------------------------------------------------ разовий перезапуск YouTube (22.12)
     YT_REDO = "ytredo_2212"

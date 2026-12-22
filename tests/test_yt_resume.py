@@ -297,3 +297,44 @@ class YtDailyLimitTest(FlowBase):
         self.app.publisher.start(a)
         self.assertIsNone(db.get("yt_blocked_until"))
         self.assertIsNone(db.get("keep:42:ytlimit"))           # ліміт минув — повідомлення прибрано
+
+
+class ShortsFirstTest(FlowBase):
+    def setUp(self):
+        super().setUp()
+        db = self.app.db
+        self.app.cfg["min_battle_value"] = 0
+        for n in ("rec_battle_01_dmg_7000", "rec_battle_02_dmg_8000"):
+            self.make_short(n)
+        self.app.scheduler.scan()
+        self.a, self.b = [i["id"] for i in db.items(order="id")]
+        hl = self.make_short("2026-12-20 · rec · battle_05_dmg_7412 · хайлайт", game="WoT")
+        self.h = db.add_item(str(hl), str(hl.with_suffix(".json")), "WoT", kind="highlight",
+                             disabled=["tiktok", "instagram", "facebook"])
+        pub = self.app.publisher
+        pub.sync = False
+        pub._worker = SimpleNamespace(is_alive=lambda: True)    # потік «зайнятий» — лише черга
+
+    def test_shorts_jump_ahead_of_highlights(self):
+        pub = self.app.publisher
+        pub.start(self.h)
+        pub.start(self.a)
+        pub.start(self.b)
+        self.assertEqual(pub.waiting, [self.a, self.b, self.h])
+
+    def test_after_youtube_limit_all_together_shorts_first(self):
+        db, sch = self.app.db, self.app.scheduler
+        lim = {"youtube": {"status": "error", "error": "YouTube: вичерпано денний ліміт завантажень відео",
+                           "retry_at": 100}}
+        for i in (self.h, self.a, self.b):
+            db.update_item(i, status="failed", results=lim)
+        db.x("INSERT INTO slots(slot_at, item_id, state) VALUES (?,?, 'retry')", (now := int(time.time()) + 50, self.h))
+        sch.yt_wake(int(time.time()))                              # разова міграція: повтори поодинці → разом
+        self.assertEqual(db.slot(now)["state"], "done")
+        self.assertTrue(db.get_item(self.h)["results"]["youtube"]["yt_limit"])
+        wake = int(float(db.get("yt_wake")))
+        sch.yt_wake(wake - 10)
+        self.assertEqual(self.app.publisher.waiting, [])
+        sch.yt_wake(wake + 1)
+        self.assertEqual(self.app.publisher.waiting, [self.a, self.b, self.h])
+        self.assertIsNone(db.get("yt_wake"))
