@@ -267,6 +267,31 @@ class YouTubeHighlightBody(unittest.TestCase):
         self.assertEqual(len(beats), 3)
         self.assertTrue(all(b.startswith("завантажую на YouTube") for b in beats))
 
+    def test_youtube_upload_stops_on_pause(self):
+        from types import SimpleNamespace
+        from app.core.meta import PostMeta
+        from app.platforms import Stopped
+        from app.platforms.youtube import YouTube
+        yt = YouTube({"platforms": {"youtube": {}}, "paths": {"tokens": "/tmp"}, "secrets": {}})
+        n = []
+
+        class Req:
+            def next_chunk(self, num_retries=0):
+                n.append(1)
+                return SimpleNamespace(progress=lambda: 0.1), None
+
+        yt._api = lambda: SimpleNamespace(videos=lambda: SimpleNamespace(insert=lambda **k: Req()))
+        yt.should_stop = lambda: len(n) >= 2
+        import googleapiclient.http as gh
+        orig = gh.MediaFileUpload
+        gh.MediaFileUpload = lambda *a, **k: SimpleNamespace(_fd=None)
+        try:
+            with self.assertRaises(Stopped):
+                yt.publish("x.mp4", PostMeta(yt_title="T", yt_description="D"))
+        finally:
+            gh.MediaFileUpload = orig
+        self.assertEqual(len(n), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

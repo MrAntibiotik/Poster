@@ -56,6 +56,18 @@ class BurstTest(FlowBase):
         self.assertIn("наступне через", st)
         self.assertIn("Разова публікація йде", self.app.status_text())
 
+    def test_held_item_does_not_block(self):
+        """Відео з разової публікації поставили на «⏸ Пауза», поки воно «публікується» — йдемо далі."""
+        db, sch = self.app.db, self.app.scheduler
+        db.set("burst_2112", "on")
+        db.set("burst_last", str(self.a))
+        db.update_item(self.a, status="publishing")
+        db.set(f"held:{self.a}", 1)
+        sch.run_burst(self.at(22, 0))
+        self.assertIsNone(db.get("burst_last"))
+        sch.run_burst(self.at(22, 6))
+        self.assertEqual(db.get_item(self.b)["status"], "posted")
+
     def test_not_after_deadline(self):
         self.app.scheduler.tick(self.at(15, 0, d=22))
         self.assertEqual(self.app.db.get("burst_2112"), "expired")

@@ -181,8 +181,9 @@ class PublishingMixin:
         last = self.db.get("burst_last")
         if last:
             item = self.db.get_item(int(last))
-            if item and (pub.is_active(item["id"]) or item["status"] == "publishing"):
-                return                                  # ще публікується
+            if item and not self.db.get(f"held:{item['id']}") and (pub.is_active(item["id"])
+                                                                   or item["status"] == "publishing"):
+                return                                  # ще публікується (на «⏸ Пауза» — не чекаємо, далі)
             self.db.set("burst_last", None)
             self.db.set("burst_next", now + self.BURST_GAP_S)
             return

@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from .base import Platform, PublishError, TokenExpired
+from .base import Platform, PublishError, Stopped, TokenExpired
 
 log = logging.getLogger("youtube")
 
@@ -246,6 +246,8 @@ class YouTube(Platform):
             size_mb = os.path.getsize(video_path) / 2**20 if os.path.exists(video_path) else 0
             self.report(f"завантажую на YouTube ({size_mb:.0f} МБ)")
             while resp is None:
+                if self.should_stop():   # «⏸ Пауза» / «⛔ Стоп» — недовантажене відео на YouTube не з'являється
+                    raise Stopped("зупинено під час завантаження на YouTube")
                 status, resp = req.next_chunk(num_retries=5)
                 if status:   # кожні 8 МБ — «живе» підтвердження для картки й «Статусу»
                     log.debug("YouTube upload %d%%", int(status.progress() * 100))
