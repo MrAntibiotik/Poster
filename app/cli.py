@@ -105,6 +105,9 @@ def run_service(cfg: dict, wait_lock: int = 0) -> int:
                 app.bot.refresh(it["id"])
             except Exception as e:  # noqa: BLE001
                 log.debug("refresh #%s: %s", it["id"], e)
+    if app.db.get("ytup_reset") != "1":   # один раз (22.12): записи цих сеансів видалено в Studio — вантажити заново
+        app.db.set("ytup_reset", "1")
+        app.db.x("DELETE FROM kv WHERE key LIKE 'upload:youtube:%'")
     if app.db.get("chat_cleaned") != "7":  # один раз після оновлення — прибрати старе «сміття» з чату
         app.db.set("chat_cleaned", "7")
         for cid in app.bot.recipients():

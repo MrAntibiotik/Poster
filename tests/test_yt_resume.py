@@ -98,6 +98,18 @@ class YtResumeTest(unittest.TestCase):
         self.publish()
         self.assertEqual(sizes, [500 * 2**20, 64 * 2**20])
 
+    def test_resumed_into_deleted_video_starts_over(self):
+        """Продовжене завантаження дійшло, але запис видалили в Studio — не «опубліковано», а заново."""
+        self.store["s"] = {"uri": "U-old", "file": "x.mp4", "size": 0, "at": time.time()}
+        self.api([(None, {"id": "GONE"})])
+        listing = SimpleNamespace(execute=lambda: {"items": []})
+        api = self.yt._api
+        self.yt._api = lambda: SimpleNamespace(videos=lambda: SimpleNamespace(
+            insert=api().videos().insert, list=lambda **k: listing))
+        with self.assertRaises(PublishError):
+            self.publish()
+        self.assertIsNone(self.store["s"])                  # наступна спроба — новий сеанс
+
     def test_other_file_is_not_resumed(self):
         self.store["s"] = {"uri": "U-old", "file": "other.mp4", "size": 0, "at": time.time()}
         self.api([(None, {"id": "V"})])

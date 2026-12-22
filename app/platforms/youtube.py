@@ -252,6 +252,15 @@ class YouTube(Platform):
             if saved.get("uri") != uri:
                 self.save_upload({"uri": uri, "at": time.time(), **sig})
 
+    @staticmethod
+    def _exists(yt, vid: str) -> bool:
+        """Чи є відео на каналі (1 одиниця квоти; лише після продовженого завантаження)."""
+        try:
+            return bool(yt.videos().list(part="id", id=vid).execute().get("items"))
+        except Exception as e:  # noqa: BLE001 — не вдалося перевірити: вважаємо, що є
+            log.warning("YouTube: не вдалося перевірити відео %s: %s", vid, e)
+            return True
+
     def _wait(self, n: int) -> None:
         for _ in range(min(300, 10 * 2 ** n) // 5):   # пауза перед продовженням; «Пауза»/«Стоп» — одразу
             if self.should_stop():
@@ -372,6 +381,9 @@ class YouTube(Platform):
                 fd.close()
         self.save_upload(None)   # завантажено повністю
         vid = resp["id"]
+        if resumed and not self._exists(yt, vid):
+            # продовжували запис, який тим часом видалили в Studio, — відео немає; наступна спроба — з нуля
+            raise PublishError("YouTube: запис цього завантаження видалено в Studio — завантажу заново")
         out = {"id": vid, "url": f"https://youtu.be/{vid}" if highlight else f"https://youtube.com/shorts/{vid}"}
         real = (resp.get("status") or {}).get("privacyStatus") or privacy
         out["privacy"] = real
