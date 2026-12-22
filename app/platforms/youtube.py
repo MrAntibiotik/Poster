@@ -222,6 +222,7 @@ class YouTube(Platform):
     # Шматок одного запиту. Ціле відео одним запитом — обрив на 99% = усе заново (і без «живих» підтверджень).
     # 8 МБ для хайлайта на 3,5 ГБ — понад 400 запитів; 64 МБ — ~55. Шортс (до ~60 МБ) іде одним шматком.
     CHUNK_MB = 64
+    HIGHLIGHT_CHUNK_MB = 500    # рішення користувача 22.12: хайлайти — шматками по 500 МБ (3,5 ГБ ≈ 7 запитів)
     RESUME_TRIES = 8            # обривів підряд в одній спробі, далі — помилка (наступна спроба продовжить)
 
     def _remember(self, req, sig: dict) -> None:
@@ -278,6 +279,7 @@ class YouTube(Platform):
         size = os.path.getsize(video_path) if os.path.exists(video_path) else 0
         size_mb = size / 2**20
         sig = {"file": os.path.basename(video_path), "size": size}
+        chunk_mb = self.HIGHLIGHT_CHUNK_MB if highlight else self.CHUNK_MB
         try:
             yt = self._api()
 
@@ -285,7 +287,7 @@ class YouTube(Platform):
                 nonlocal media
                 if media is not None and getattr(media, "_fd", None):
                     media._fd.close()
-                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=self.CHUNK_MB * 1024 * 1024,
+                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=chunk_mb * 1024 * 1024,
                                         resumable=True)
                 r = yt.videos().insert(part="snippet,status", body=body, media_body=media,
                                        notifySubscribers=bool(self.pcfg.get("notify_subscribers", True)))
@@ -310,7 +312,8 @@ class YouTube(Platform):
                     status, resp = req.next_chunk(num_retries=5)
                 except HttpError as e:
                     code = getattr(getattr(e, "resp", None), "status", 0)
-                    if resumed and code in (400, 404, 410):    # старий сеанс завантаження вже не дійсний
+                    if resumed and 400 <= code < 500 and code not in (401, 429):
+                        # старий сеанс завантаження вже не дійсний (прострочений або запис видалено в Studio)
                         log.warning("YouTube: незавершене завантаження більше не дійсне (%s) — починаю заново", code)
                         self.save_upload(None)
                         resumed = False

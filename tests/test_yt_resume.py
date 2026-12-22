@@ -82,6 +82,22 @@ class YtResumeTest(unittest.TestCase):
         self.assertEqual(self.reqs[1].resumable_uri, "U-new")          # новий сеанс
         self.assertFalse(self.reqs[1]._in_error_state)
 
+    def test_deleted_in_studio_starts_over(self):
+        import httplib2
+        from googleapiclient.errors import HttpError
+        self.store["s"] = {"uri": "U-old", "file": "x.mp4", "size": 0, "at": time.time()}
+        self.api([HttpError(httplib2.Response({"status": 403}), b"")], [(None, {"id": "V"})])
+        self.assertEqual(self.publish()["id"], "V")
+        self.assertEqual(len(self.reqs), 2)
+
+    def test_highlight_chunks_500mb(self):
+        sizes = []
+        self.gh.MediaFileUpload = lambda *a, **k: sizes.append(k["chunksize"]) or SimpleNamespace(_fd=None)
+        self.api([(None, {"id": "V"})], [(None, {"id": "V"})])
+        self.yt.publish("x.mp4", PostMeta(yt_title="T", yt_description="D", kind="highlight"))
+        self.publish()
+        self.assertEqual(sizes, [500 * 2**20, 64 * 2**20])
+
     def test_other_file_is_not_resumed(self):
         self.store["s"] = {"uri": "U-old", "file": "other.mp4", "size": 0, "at": time.time()}
         self.api([(None, {"id": "V"})])
