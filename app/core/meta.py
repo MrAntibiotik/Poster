@@ -131,7 +131,7 @@ def load_meta(json_path: str | Path, title_override: str | None = None) -> PostM
             return f"{new}\n\n{tags}".strip()
         tt_text, ig_text, fb_text = retitle(tt_text), retitle(ig_text), retitle(fb_text)
 
-    return PostMeta(
+    return tank_hashtags(PostMeta(
         yt_title=(title_override or title).strip(),
         yt_description=desc,
         yt_tags=tags,
@@ -143,9 +143,44 @@ def load_meta(json_path: str | Path, title_override: str | None = None) -> PostM
         auto=bool(data.get("auto_generated")) and not data.get("ai_generated"),
         ai=bool(data.get("ai_generated")),
         kind="highlight" if str(data.get("kind") or "") == "highlight" else "short",
-        tank=battle_tank(json_path) or re.sub(r"\s+", " ", str((data.get("battle") or {}).get("tank") or "")
-                                              if isinstance(data.get("battle"), dict) else "").strip()[:40],
-    )
+        tank=battle_tank(json_path) or _json_tank(data) or title_tank(title_override or title),
+    ))
+
+
+def _json_tank(data: dict) -> str:
+    """Танк із json: «battle.tank» (Різак, шортс зі стріму) або «replay.vehicle» (шортс з реплею)."""
+    for key, field_ in (("battle", "tank"), ("replay", "vehicle")):
+        d = data.get(key)
+        if isinstance(d, dict) and str(d.get(field_) or "").strip():
+            return re.sub(r"\s+", " ", str(d[field_])).strip()[:40]
+    return ""
+
+
+# Рішення користувача (23.12): #shorts не ставити ніколи — ні в назві, ні в описі, ні в підписах.
+BANNED_TAGS = {"#shorts", "#short"}
+TANK_TITLE_RE = re.compile(r"^\s*(.+?)\s+[—–-]\s+[\d\s\u00a0\u202f.,]+\s*(?:шкоди|засвіту)\b", re.IGNORECASE)
+
+
+def title_tank(title: str) -> str:
+    """Запасний варіант: танк з назви «Executor — 9 257 шкоди» → «Executor»; інша назва → ''."""
+    m = TANK_TITLE_RE.match(title or "")
+    return m.group(1).strip()[:40] if m and not m.group(1).strip().isdigit() else ""
+
+
+def tank_hashtags(meta: PostMeta) -> PostMeta:
+    """Прибрати #shorts звідусіль (хештег танка додає apply_always_hashtags за meta.tank)."""
+    def drop(text: str) -> str:
+        if not text:
+            return text
+        out = re.sub(r"(?i)(?<![\w#])#shorts?\b", "", text)
+        return re.sub(r"[ \t]{2,}", " ", out).replace(" \n", "\n").strip()
+    meta.hashtags = [t for t in meta.hashtags if t.lower() not in BANNED_TAGS]
+    meta.yt_tags = [t for t in meta.yt_tags if t.lower().lstrip("#") not in ("shorts", "short")]
+    meta.yt_title = drop(meta.yt_title)
+    meta.yt_description = drop(meta.yt_description)
+    meta.tiktok_text, meta.instagram_text, meta.facebook_text = (
+        drop(meta.tiktok_text), drop(meta.instagram_text), drop(meta.facebook_text))
+    return meta
 
 
 def tank_hashtag(tank: str) -> str:

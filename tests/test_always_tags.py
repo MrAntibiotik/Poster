@@ -81,7 +81,7 @@ class FlowTest(FlowBase):
         self.app.scheduler.tick(self.ts(11, "13:00"))
         yt = self.published["youtube"]
         self.assertEqual(yt.yt_title, f"Камбек на Прохорівці {LINE}")
-        self.assertEqual(yt.hashtags, ["#shorts"])
+        self.assertEqual(yt.hashtags, [])                   # «shorts» відкинуто: #shorts не ставимо ніколи
         self.assertEqual(self.published["tiktok"].tiktok_text, "Камбек на Прохорівці #wot #wotua #вот #танки")  # TikTok — свої хештеги
         self.assertTrue(self.published["instagram"].instagram_text.endswith("#wot #wotua #mrantibiotik"))
         self.assertEqual(self.app.db.get_item(item["id"])["status"], "posted")

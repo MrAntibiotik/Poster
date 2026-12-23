@@ -77,8 +77,8 @@ DEFAULTS: dict = {
         "enabled": True,
         "default_title": "",  # назва для безликих файлів; {game} — гра. Порожньо — «WoT — епічний момент 🔥»
         "hashtags": {
-            "*": ["#shorts", "#gaming", "#ігри"],
-            "WoT": ["#wot", "#worldoftanks", "#танки", "#shorts"],
+            "*": ["#gaming", "#ігри"],
+            "WoT": ["#wot", "#worldoftanks", "#танки"],
         },
     },
     "scan_interval_seconds": 60,
@@ -121,7 +121,7 @@ DEFAULTS: dict = {
             "privacy": "public",
             "category_id": "20",
             "language": "uk",
-            "add_shorts_hashtag": True,
+            "add_shorts_hashtag": False,   # не використовується: #Shorts не ставимо ніколи (рішення 23.12)
             "notify_subscribers": True,
         },
         "instagram": {"enabled": True, "share_to_feed": True,

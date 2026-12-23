@@ -55,9 +55,9 @@ class DialogTest(FlowBase):
         self.assertFalse(any("Готово" in m[1] for m in tg.sent if m[0] == "text"))
         m = load_meta(mp4.with_suffix(".json"))
         self.assertEqual(m.yt_title, "Камбек на Прохорівці")
-        self.assertEqual(m.hashtags, ["#wot", "#танки", "#shorts"])
-        self.assertEqual(m.tiktok_text, "Камбек на Прохорівці #wot #танки #shorts")
-        self.assertEqual(m.instagram_text, "Камбек на Прохорівці\n\n#wot #танки #shorts")
+        self.assertEqual(m.hashtags, ["#wot", "#танки"])    # #shorts не ставимо ніколи
+        self.assertEqual(m.tiktok_text, "Камбек на Прохорівці #wot #танки")
+        self.assertEqual(m.instagram_text, "Камбек на Прохорівці\n\n#wot #танки")
         self.assertNotIn("#", m.yt_description)
         self.app.scheduler.tick(self.ts(11, "13:00"))
         it = self.app.db.get_item(item["id"])

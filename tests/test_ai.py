@@ -72,7 +72,7 @@ class AITest(FlowBase):
 
         self.assertEqual(len(r["hashtags"]), 5)
         self.assertEqual(r["hashtags"][:3], ["#wot", "#танки", "#worldoftanks"])
-        self.assertIn("#shorts", r["hashtags"])
+        self.assertNotIn("#shorts", r["hashtags"])          # #shorts не ставимо ніколи (рішення 23.12)
         self.assertEqual(r["tiktok"].count("#wot"), 1)  # хештеги з тексту ШІ не дублюються
         self.assertTrue(r["instagram"].endswith(" ".join(r["hashtags"])))
 

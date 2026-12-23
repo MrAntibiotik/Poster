@@ -279,11 +279,9 @@ class YouTube(Platform):
         tags_line = " ".join(t for t in meta.hashtags if t.lower() not in desc.lower())
         if tags_line:
             desc = f"{desc}\n\n{tags_line}".strip()
-        if highlight:  # звичайне відео: без #Shorts
-            desc = re.sub(r"(?i)\s*#shorts\b", "", desc).strip()
-            title = re.sub(r"(?i)\s*#shorts\b", "", title).strip() or "World of Tanks"
-        elif self.pcfg.get("add_shorts_hashtag") and "#shorts" not in (desc + title).lower():
-            desc = f"{desc}\n#Shorts".strip()
+        # Рішення користувача (23.12): #Shorts не ставити ніколи (YouTube і так визначає шортс за форматом)
+        desc = re.sub(r"(?i)\s*#shorts\b", "", desc).strip()
+        title = re.sub(r"(?i)\s*#shorts\b", "", title).strip() or "World of Tanks"
         tags, total = [], 0
         for t in meta.yt_tags:
             t = _clean(t).lstrip("#")[:100]

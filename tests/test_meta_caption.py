@@ -94,12 +94,12 @@ class AutoMetaTest(FlowBase):
         self.assertEqual(len(q), 2)
         m = load_meta(a.with_suffix(".json"))
         self.assertEqual(m.yt_title, "Бій на прохорівці")
-        self.assertEqual(m.hashtags, ["#wot", "#worldoftanks", "#танки", "#shorts"])
+        self.assertEqual(m.hashtags, ["#wot", "#worldoftanks", "#танки"])
         self.assertIn("#танки", m.tiktok_text)
         self.assertTrue(m.auto)
         m2 = load_meta(b.with_suffix(".json"))
         self.assertEqual(m2.yt_title, "Dota — епічний момент 🔥")
-        self.assertEqual(m2.hashtags, ["#shorts", "#gaming", "#ігри"])
+        self.assertEqual(m2.hashtags, ["#gaming", "#ігри"])
         # підказка в Telegram і зникає після ручної назви
         self.app.scheduler.tick(self.ts(11, "12:00"))
         cap = [s for s in self.app.bot.tg.sent if s[0] == "video"][0][1]
@@ -170,3 +170,28 @@ class CaptionTest(FlowBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TankTagTest(unittest.TestCase):
+    def test_replay_tank_and_no_shorts(self):
+        import json
+        import tempfile
+        from app.core.meta import apply_always_hashtags, load_meta, title_tank
+        self.assertEqual(title_tank("Executor — 9 257 шкоди"), "Executor")
+        self.assertEqual(title_tank("Камбек на Прохорівці"), "")
+        with tempfile.TemporaryDirectory() as t:
+            js = Path(t) / "replay_x.json"
+            js.write_text(json.dumps({"replay": {"vehicle": "Executor"},
+                                      "youtube": {"title": "Executor — 9 257 шкоди",
+                                                  "hashtags": ["#worldoftanks", "#mr_antibiotik", "#shorts"],
+                                                  "tags": ["wot", "shorts"]},
+                                      "instagram": {"caption": "Executor — 9 257 шкоди\n\n#worldoftanks #shorts"}},
+                                     ensure_ascii=False), encoding="utf-8")
+            m = load_meta(js)
+            self.assertEqual(m.tank, "Executor")                 # танк із даних реплею
+            self.assertNotIn("#shorts", " ".join(m.hashtags + [m.instagram_text, m.yt_title]).lower())
+            self.assertEqual(m.yt_tags, ["wot"])
+            out = apply_always_hashtags(m, {"always_hashtags": {"tags": ["#wot"], "tank": True}})
+            self.assertIn("#Executor", out.yt_title)
+            js.write_text(json.dumps({"youtube": {"title": "ІС-7 — 6 000 засвіту"}}, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(load_meta(js).tank, "ІС-7")         # без даних — з назви
