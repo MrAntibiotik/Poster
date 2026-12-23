@@ -69,6 +69,7 @@ class App:
 
     # ---------- тексти для команд ----------
     def queue_text(self) -> str:
+        from app.core.meta import item_label
         now = now_ts()
         active = self.db.items("status IN ('notified','approved','publishing')", order="slot_at")
         queue = self.db.queue()
@@ -77,7 +78,7 @@ class App:
         for it in active:
             slot = fmt_slot(self.cfg, it["slot_at"], now) if it["slot_at"] else ""
             hl = "🎞 " if it.get("kind") == "highlight" else ""
-            lines.append(f"▶️ #{it['id']} {hl}{esc(Path(it['mp4']).stem)} — {st_names[it['status']]} {slot}")
+            lines.append(f"▶️ #{it['id']} {hl}{esc(item_label(it, 60))} — {st_names[it['status']]} {slot}")
         plan = self.scheduler.projection(now)
         for n, (it, ts) in enumerate(plan[:25], 1):
             game = f"[{esc(it['game'])}] " if it["game"] else ""
@@ -85,7 +86,7 @@ class App:
                 game = "🎞 хайлайт · "
             sk = f" (пропусків: {it['skips']})" if it["skips"] else ""
             when = f" → <b>{fmt_when(self.cfg, ts, now)}</b>" if ts else ""
-            lines.append(f"{n}. #{it['id']} {game}{esc(Path(it['mp4']).stem)}{when}{sk}")
+            lines.append(f"{n}. #{it['id']} {game}{esc(item_label(it, 60))}{when}{sk}")
         if plan and plan[0][1] is None and self.db.get("paused") == "1":
             lines.append("⏸ Розклад на паузі — час не призначається")
         if len(queue) > 25:

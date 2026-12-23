@@ -27,10 +27,12 @@ class PlanTest(FlowBase):
             ("e", "сьогодні 21:00 (11.11)"), ("f", "завтра 10:00 (12.11)"), ("g", "завтра 13:00 (12.11)")])
         msg = [s[1] for s in self.app.bot.tg.sent if s[0] == "text" and "Нові шортси в черзі: 7" in s[1]]
         self.assertEqual(len(msg), 1)
-        self.assertIn("#1 a → <b>сьогодні 10:00 (11.11)</b>", msg[0])
-        self.assertIn("#7 g → <b>завтра 13:00 (12.11)</b>", msg[0])
-        # черга в Telegram теж показує час
-        self.assertIn("a → <b>сьогодні 10:00 (11.11)</b>", self.app.queue_text())
+        self.assertIn("#1 Титул a → <b>сьогодні 10:00 (11.11)</b>", msg[0])
+        self.assertIn("#7 Титул g → <b>завтра 13:00 (12.11)</b>", msg[0])
+        # черга в Telegram теж показує час і назву (не ім'я файлу)
+        self.assertIn("Титул a → <b>сьогодні 10:00 (11.11)</b>", self.app.queue_text())
+        kb = self.app.bot.queue_keyboard(0)
+        self.assertTrue(kb["inline_keyboard"][0][0]["text"].startswith("#1 Титул a · "))
 
     def test_slot_plan_shows_queue_items_and_status(self):
         for n in "ab":
@@ -58,7 +60,7 @@ class PlanTest(FlowBase):
             self.make_short(n, age=500 - ord(n))
         self.app.scheduler.scan()
         msg = [s[1] for s in self.app.bot.tg.sent if s[0] == "text" and "Нові шортси в черзі: 2" in s[1]][0]
-        self.assertIn("#4 d → <b>сьогодні 19:00 (11.11)</b>", msg)
+        self.assertIn("#4 Титул d → <b>сьогодні 19:00 (11.11)</b>", msg)
         self.assertIn("Перед ними в черзі ще 3 — займають слоти: сьогодні 10:00, сьогодні 13:00, сьогодні 16:00", msg)
 
     def test_notification_matches_plan_and_skip_shifts(self):
@@ -95,3 +97,18 @@ class PlanTest(FlowBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ItemLabelTest(unittest.TestCase):
+    def test_label_from_json_or_file(self):
+        import json
+        import tempfile
+        from app.core.meta import item_label
+        with tempfile.TemporaryDirectory() as t:
+            js = Path(t) / "2026-12-22 07-27_x.json"
+            js.write_text(json.dumps({"youtube": {"title": "PTZ 78 — 10 096 шкоди 🔥"}}), encoding="utf-8")
+            it = {"json": str(js), "mp4": str(js.with_suffix(".mp4")), "title_override": None}
+            self.assertEqual(item_label(it), "PTZ 78 — 10 096 шкоди")
+            self.assertEqual(item_label(dict(it, title_override="ІС-7 — 6 000 засвіту")), "ІС-7 — 6 000 засвіту")
+            self.assertEqual(item_label(dict(it, json=str(Path(t) / "nope.json"))), "2026-12-22 07-27_x")
+            self.assertEqual(len(item_label(dict(it, title_override="Д" * 80), 30)), 30)

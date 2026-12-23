@@ -437,7 +437,8 @@ class ScanMixin:
             item = self.db.get_item(item_id)
             ts = plan.get(item_id)
             when = fmt_when(self.cfg, ts) if ts else "—"
-            lines.append(f"• #{item_id} {html.escape(Path(item['mp4']).stem)} → <b>{when}</b>")
+            from app.core.meta import item_label
+            lines.append(f"• #{item_id} {html.escape(item_label(item, 60))} → <b>{when}</b>")
         if len(item_ids) > 15:
             lines.append(f"… і ще {len(item_ids) - 15}")
         lines.append("⏸ Розклад на паузі — час зсунеться після «Продовжити»." if paused else

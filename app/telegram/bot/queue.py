@@ -119,7 +119,9 @@ class QueueMixin:
             return None
         now = now_ts()
         chunk = plan[page * per:(page + 1) * per]
-        rows = [[{"text": f"#{it['id']} {Path(it['mp4']).stem[:24]} · {fmt_when(self.cfg, ts, now) if ts else '—'}",
+        from app.core.meta import item_label
+        rows = [[{"text": f"#{it['id']} {'🎞 ' if it.get('kind') == 'highlight' else ''}{item_label(it, 30)} · "
+                          f"{fmt_when(self.cfg, ts, now) if ts else '—'}",
                   "callback_data": f"qi:{it['id']}"}] for it, ts in chunk]
         nav = []
         if page > 0:

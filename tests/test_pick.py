@@ -35,7 +35,7 @@ class PickTest(FlowBase):
         self.say("📋 Черга")
         kb = self.app.bot.tg.sent[-1][2]["inline_keyboard"]
         labels = [r[0]["text"] for r in kb]
-        self.assertTrue(labels[3].startswith("#4 d · сьогодні 19:00"))
+        self.assertTrue(labels[3].startswith("#4 Титул d · сьогодні 19:00"))
         d = self.item("d")
         self.button(f"qi:{d['id']}")  # картка з відео
         card = self.app.bot.tg.sent[-1]

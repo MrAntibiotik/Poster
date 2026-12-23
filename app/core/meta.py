@@ -409,3 +409,14 @@ def move_pair(mp4: str, json_path: str, dest_dir: Path) -> tuple[str, str]:
     if src_json.exists():
         shutil.move(str(src_json), str(new_json))
     return str(new_mp4), str(new_json)
+
+
+def item_label(item: dict, limit: int = 40) -> str:
+    """Зрозуміла назва відео для списків (черга): назва з json («PTZ 78 — 10 096 шкоди»), а не ім'я файлу.
+    Немає назви або json не читається — ім'я файлу."""
+    try:
+        t = load_meta(item["json"], item.get("title_override")).yt_title
+    except Exception:  # noqa: BLE001
+        t = ""
+    t = " ".join((t or "").replace("🔥", " ").split()) or Path(item["mp4"]).stem
+    return t if len(t) <= limit else t[:limit - 1].rstrip() + "…"
