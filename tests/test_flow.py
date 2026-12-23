@@ -68,7 +68,7 @@ class FlowBase(unittest.TestCase):
             "platforms": {"instagram": {"single_attempt": False}},   # перебір/повтори — тестуються окремо
             "telegram": {"bot_token": "123:abc", "chat_id": "42", "queue_cards": False},
             "reports": {"daily_time": "22:30", "stats_after_hours": 24},
-            "always_hashtags": {"tags": []},
+            "always_hashtags": {"tags": [], "first": []},
             "on_missed_approval": "skip",
             "updates": {"auto": False},  # більшість тестів перевіряють пропуск; wait/auto — у test_power
             "highlights": {"enabled": False},  # не чіпати справжню папку Робочий стіл\Хайлайти

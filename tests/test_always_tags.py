@@ -110,3 +110,48 @@ class PrivacyTest(FlowBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TankTagTest(unittest.TestCase):
+    CFG = {"always_hashtags": {"tags": ["#wot", "#wotua", "#mrantibiotik", "#танки"], "tank": True,
+                               "first": ["#mrantibiotik", "#mr_antibiotik"]}}
+
+    def test_tank_and_channel_tags_in_title(self):
+        from app.core.meta import PostMeta, apply_always_hashtags, tank_hashtag
+        self.assertEqual(tank_hashtag("E 50 M"), "#E50M")
+        self.assertEqual(tank_hashtag("ІС-4"), "#ІС4")
+        self.assertEqual(tank_hashtag("Pz.Kpfw. VII"), "#PzKpfwVII")
+        self.assertEqual(tank_hashtag(""), "")
+        m = apply_always_hashtags(PostMeta(yt_title="E 50 M — 5 593 шкоди", instagram_text="E 50 M — 5 593 шкоди",
+                                           tank="E 50 M"), self.CFG)
+        self.assertEqual(m.yt_title, "E 50 M — 5 593 шкоди #E50M #mrantibiotik #mr_antibiotik #wot #wotua #танки")
+        self.assertIn("#E50M", m.instagram_text)
+        self.assertIn("#mr_antibiotik", m.instagram_text)
+
+    def test_long_title_keeps_tank_and_channel_tags_within_100(self):
+        from app.core.meta import PostMeta, apply_always_hashtags
+        tank = "Object 268 Version 4"
+        m = apply_always_hashtags(PostMeta(yt_title=f"{tank} — 6 133 шкоди і неймовірний камбек у кінці бою на Прохорівці",
+                                           tank=tank), self.CFG)
+        self.assertLessEqual(len(m.yt_title), 100)
+        for t in ("#Object268Version4", "#mrantibiotik", "#mr_antibiotik"):
+            self.assertIn(t, m.yt_title)
+        dropped = [t for t in ("#wot", "#wotua", "#танки") if t not in m.yt_title.split()]
+        for t in dropped:                                   # що не влізло в назву — в описі
+            self.assertIn(t, m.hashtags)
+
+    def test_highlight_description_has_tank_tag(self):
+        from app.core.meta import PostMeta, highlight_description
+        d = highlight_description(PostMeta(yt_title="Бій", tank="Victorious"), {**self.CFG, "highlights": {}}, "Хайлайт")
+        self.assertIn("#Victorious #mrantibiotik #mr_antibiotik", d)
+
+    def test_tank_from_battle_json(self):
+        import json as _j
+        import tempfile
+        from pathlib import Path
+        from app.core.meta import load_meta
+        with tempfile.TemporaryDirectory() as d:
+            js = Path(d) / "rec_battle_01_dmg_6133.json"
+            js.write_text(_j.dumps({"youtube": {"title": "Victorious — 6 133 шкоди"}}), encoding="utf-8")
+            (Path(d) / "rec_battle_01_dmg_6133.battle.json").write_text(_j.dumps({"tank": "Victorious"}), encoding="utf-8")
+            self.assertEqual(load_meta(js).tank, "Victorious")

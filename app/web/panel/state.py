@@ -80,6 +80,7 @@ class StateMixin:
         settings["regenerate_command"] = cmd_to_text(settings["regenerate_command"])
         settings["auto_meta.hashtags"] = tagmap_to_text(settings["auto_meta.hashtags"])
         settings["always_hashtags.tags"] = " ".join(settings["always_hashtags.tags"] or [])
+        settings["always_hashtags.first"] = " ".join(settings.get("always_hashtags.first") or [])
         settings["platforms.tiktok.hashtags"] = " ".join(settings.get("platforms.tiktok.hashtags") or [])
         settings["power.no_sleep_apps"] = ", ".join(settings["power.no_sleep_apps"] or [])
         settings["highlights.slots"] = ", ".join(settings["highlights.slots"] or [])

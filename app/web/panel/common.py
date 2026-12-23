@@ -52,7 +52,7 @@ FIELDS = {
     "platforms.facebook.enabled": "bool",
     "platforms.tiktok.enabled": "bool", "platforms.tiktok.inbox": "bool", "platforms.tiktok.hashtags": "taglist", "platforms.tiktok.public": "bool", "platforms.tiktok.redirect_uri": "str",
     "auto_meta.enabled": "bool", "auto_meta.hashtags": "tagmap",
-    "always_hashtags.tags": "taglist", "always_hashtags.in_title": "bool", "always_hashtags.in_captions": "bool",
+    "always_hashtags.tags": "taglist", "always_hashtags.first": "taglist", "always_hashtags.tank": "bool", "always_hashtags.in_title": "bool", "always_hashtags.in_captions": "bool",
     "ai.enabled": "bool", "ai.model": "str", "ai.hashtags_count": "int", "ai.channel_description": "str",
     "ai.extra_prompt": "str", "ai.language": "lang", "platforms.youtube.language": "lang",
     "footer.text": "str", "footer.in_description": "bool", "footer.in_captions": "bool", "auto_meta.default_title": "str",

@@ -25,6 +25,7 @@ class PostMeta:
     ai: bool = False    # тексти написало ШІ
     kind: str = "short"  # short — шортс; highlight — довге горизонтальне відео (YouTube, не Shorts)
     thumbnail: str = ""  # прев'ю (картинка) для YouTube — для хайлайтів
+    tank: str = ""       # назва танка (з «….battle.json» від Різака) — для хештега #Victorious
 
 
 def read_json(path: str | Path) -> dict:
@@ -142,7 +143,15 @@ def load_meta(json_path: str | Path, title_override: str | None = None) -> PostM
         auto=bool(data.get("auto_generated")) and not data.get("ai_generated"),
         ai=bool(data.get("ai_generated")),
         kind="highlight" if str(data.get("kind") or "") == "highlight" else "short",
+        tank=battle_tank(json_path) or re.sub(r"\s+", " ", str((data.get("battle") or {}).get("tank") or "")
+                                              if isinstance(data.get("battle"), dict) else "").strip()[:40],
     )
+
+
+def tank_hashtag(tank: str) -> str:
+    """«E 50 M» → «#E50M», «ІС-4» → «#ІС4», «Pz.Kpfw. VII» → «#PzKpfwVII» (лише літери, цифри, _)."""
+    t = re.sub(r"[^\w]", "", str(tank or ""), flags=re.UNICODE)
+    return f"#{t}" if t and not t.isdigit() else ""
 
 
 GENERIC_NAME = re.compile(r"(?i)^(vid|video|clip|short|shorts|replay|obs|img|mov|record|recording|запис|відео)?[\s\d]*$")
@@ -304,38 +313,74 @@ def apply_footer(meta: PostMeta, cfg: dict) -> PostMeta:
     return meta
 
 
+def _uniq(tags: list[str]) -> list[str]:
+    out, seen = [], set()
+    for t in tags:
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out
+
+
+def required_tags(meta: PostMeta, cfg: dict) -> list[str]:
+    """Хештеги, що мають бути в назві шортса завжди: танк (#Victorious) і хештеги каналу (#mrantibiotik #mr_antibiotik)."""
+    conf = cfg.get("always_hashtags") or {}
+    tank = tank_hashtag(meta.tank) if conf.get("tank", True) else ""
+    return _uniq([tank] + _hashtags(conf.get("first") or []))
+
+
+def fit_title(base: str, required: list[str], optional: list[str], limit: int = 100,
+              keep: int = 30) -> tuple[str, list[str]]:
+    """Назва ≤ limit символів. Обов'язкові хештеги — завжди; решта — теж, якщо від тексту лишається хоча б
+    keep символів (інакше вони йдуть в опис). Задовгий текст скорочується «…», хештеги — ні.
+    Повертає (назва, хештеги, що не влізли)."""
+    base = re.sub(r"\s+", " ", base or "").strip()
+    tags = list(required)
+    left = []
+    for t in optional:
+        room = limit - len(" ".join(tags + [t])) - 1
+        if room >= min(len(base), keep):
+            tags.append(t)
+        else:
+            left.append(t)
+    room = limit - len(" ".join(tags)) - (1 if tags else 0)
+    if len(base) > room:
+        base = base[:max(0, room - 1)].rstrip(" —-·,") + "…"
+    return f"{base} {' '.join(tags)}".strip()[:limit], left
+
+
 def apply_always_hashtags(meta: PostMeta, cfg: dict) -> PostMeta:
     """Додає обов'язкові хештеги в кінець назви й підписів (без дублів; назва YouTube ≤ 100 символів).
-    Спершу — постійний підпис каналу (footer), якщо він заданий."""
+    Спершу — постійний підпис каналу (footer), якщо він заданий. Рішення користувача 22.12: у назві шортса
+    завжди є хештег танка без пробілів (#Victorious) і #mrantibiotik #mr_antibiotik; інші — скільки влізе,
+    решта — в описі YouTube."""
     meta = apply_footer(meta, cfg)
     conf = cfg.get("always_hashtags") or {}
-    tags = _hashtags(conf.get("tags") or [])
+    req = required_tags(meta, cfg)
+    tags = _uniq(req + _hashtags(conf.get("tags") or []))
+    tank = tank_hashtag(meta.tank) if conf.get("tank", True) else ""
+    tt_tags = _hashtags(((cfg.get("platforms") or {}).get("tiktok") or {}).get("hashtags") or [])
+    if tt_tags:   # TikTok: назва + лише ваші хештеги для TikTok (+ танк)
+        base = re.sub(r"\s+", " ", HASHTAG_RE.sub("", meta.tiktok_text or "")).strip()
+        meta.tiktok_text = f"{base} {' '.join(_uniq([tank] + tt_tags))}".strip()
     if not tags:
         return meta
-    line = " ".join(tags)
     if conf.get("in_title", True):
         base = _strip_tags(meta.yt_title, tags)
-        room = 100 - len(line) - 1
-        if len(base) > room:
-            base = base[:max(0, room - 1)].rstrip() + "…"
-        meta.yt_title = f"{base} {line}".strip()
+        optional = [t for t in tags if t not in req]
+        meta.yt_title, left = fit_title(base, req, optional)
+        in_title = {t.lower() for t in HASHTAG_RE.findall(meta.yt_title)}
+        # окремі хештеги (опис YouTube) — без тих, що вже стоять у назві; ті, що не влізли в назву, — сюди
+        meta.hashtags = _uniq([t for t in left + list(meta.hashtags) if t.lower() not in in_title])
     if conf.get("in_captions", True):
         def add(text: str) -> str:
             present = {t.lower() for t in HASHTAG_RE.findall(text or "")}
             missing = [t for t in tags if t.lower() not in present]
             return f"{text} {' '.join(missing)}".strip() if missing else text
-        meta.tiktok_text = add(meta.tiktok_text)
+        if not tt_tags:
+            meta.tiktok_text = add(meta.tiktok_text)
         meta.instagram_text = add(meta.instagram_text)
-    tt_tags = _hashtags(((cfg.get("platforms") or {}).get("tiktok") or {}).get("hashtags") or [])
-    if tt_tags:   # TikTok: назва + лише ваші хештеги для TikTok
-        base = re.sub(r"\s+", " ", HASHTAG_RE.sub("", meta.tiktok_text or "")).strip()
-        meta.tiktok_text = f"{base} {' '.join(tt_tags)}".strip()
-    if conf.get("in_captions", True):
         meta.facebook_text = add(meta.facebook_text)
-    # окремі хештеги (опис YouTube) — без тих, що вже стоять у назві
-    if conf.get("in_title", True):
-        low = {t.lower() for t in tags}
-        meta.hashtags = [t for t in meta.hashtags if t.lower() not in low]
     return meta
 
 
@@ -345,7 +390,8 @@ def highlight_description(meta: PostMeta, cfg: dict, raw_description: str) -> st
     hl = cfg.get("highlights") or {}
     channel = str(hl.get("description") or "").strip()
     tags = []
-    for t in list(_hashtags((cfg.get("always_hashtags") or {}).get("tags") or [])) + list(meta.hashtags) \
+    for t in required_tags(meta, cfg) + list(_hashtags((cfg.get("always_hashtags") or {}).get("tags") or [])) \
+            + list(meta.hashtags) \
             + HASHTAG_RE.findall(raw_description or ""):
         if t.lower() != "#shorts" and t.lower() not in {x.lower() for x in tags}:
             tags.append(t)

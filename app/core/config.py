@@ -64,6 +64,9 @@ DEFAULTS: dict = {
     # Хештеги, що ЗАВЖДИ додаються в кінець назви (YouTube) і підписів (TikTok / Instagram / Facebook)
     "always_hashtags": {
         "tags": ["#wot", "#wotua", "#mrantibiotik", "#танки"],
+        # рішення користувача 22.12: у назві шортса завжди — хештег танка без пробілів (#Victorious) і ці хештеги
+        "tank": True,
+        "first": ["#mrantibiotik", "#mr_antibiotik"],
         "in_title": True,
         "in_captions": True,
     },

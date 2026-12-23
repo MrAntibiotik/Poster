@@ -340,6 +340,11 @@
         якщо назва YouTube виходить довшою за 100 символів, скорочується текст, а не хештеги.</p>
       <label class="f">Хештеги (через пробіл)</label>
       <input type="text" data-set="always_hashtags.tags" placeholder="#wot #wotua #mrantibiotik #танки">
+      <label class="check"><input type="checkbox" data-set="always_hashtags.tank"> Хештег танка без пробілів (#Victorious, #ІС4) — завжди в назві шортса</label>
+      <label class="f">Хештеги каналу — завжди в назві, одразу після танка</label>
+      <input type="text" data-set="always_hashtags.first" placeholder="#mrantibiotik #mr_antibiotik">
+      <p class="muted small">Назва YouTube — до 100 символів: хештег танка й хештеги каналу є завжди (скорочується текст),
+        решта обов'язкових — якщо від назви лишається хоча б 30 символів; ті, що не влізли, ідуть в опис.</p>
       <label class="check"><input type="checkbox" data-set="always_hashtags.in_title"> У назві YouTube</label>
       <label class="check"><input type="checkbox" data-set="always_hashtags.in_captions"> У підписах TikTok / Instagram / Facebook</label>
       <div class="row" style="margin-top:10px"><button class="btn primary" data-save-settings>Зберегти</button></div>
