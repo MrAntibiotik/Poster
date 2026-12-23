@@ -323,10 +323,13 @@ def _uniq(tags: list[str]) -> list[str]:
 
 
 def required_tags(meta: PostMeta, cfg: dict) -> list[str]:
-    """Хештеги, що мають бути в назві шортса завжди: танк (#Victorious) і хештеги каналу (#mrantibiotik #mr_antibiotik)."""
+    """Обов'язковий набір у назві шортса (рішення користувача 23.12): танк (#Victorious), #mr_antibiotik, #wotua, #wot."""
     conf = cfg.get("always_hashtags") or {}
     tank = tank_hashtag(meta.tank) if conf.get("tank", True) else ""
-    return _uniq([tank] + _hashtags(conf.get("first") or []))
+    first = _hashtags(conf.get("first") or [])
+    if [t.lower() for t in first] == ["#mrantibiotik", "#mr_antibiotik"]:   # старе типове значення (версія 215)
+        first = ["#mr_antibiotik", "#wotua", "#wot"]
+    return _uniq([tank] + first)
 
 
 def fit_title(base: str, required: list[str], optional: list[str], limit: int = 100,

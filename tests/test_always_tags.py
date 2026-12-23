@@ -114,7 +114,7 @@ if __name__ == "__main__":
 
 class TankTagTest(unittest.TestCase):
     CFG = {"always_hashtags": {"tags": ["#wot", "#wotua", "#mrantibiotik", "#танки"], "tank": True,
-                               "first": ["#mrantibiotik", "#mr_antibiotik"]}}
+                               "first": ["#mr_antibiotik", "#wotua", "#wot"]}}
 
     def test_tank_and_channel_tags_in_title(self):
         from app.core.meta import PostMeta, apply_always_hashtags, tank_hashtag
@@ -124,7 +124,7 @@ class TankTagTest(unittest.TestCase):
         self.assertEqual(tank_hashtag(""), "")
         m = apply_always_hashtags(PostMeta(yt_title="E 50 M — 5 593 шкоди", instagram_text="E 50 M — 5 593 шкоди",
                                            tank="E 50 M"), self.CFG)
-        self.assertEqual(m.yt_title, "E 50 M — 5 593 шкоди #E50M #mrantibiotik #mr_antibiotik #wot #wotua #танки")
+        self.assertEqual(m.yt_title, "E 50 M — 5 593 шкоди #E50M #mr_antibiotik #wotua #wot #mrantibiotik #танки")
         self.assertIn("#E50M", m.instagram_text)
         self.assertIn("#mr_antibiotik", m.instagram_text)
 
@@ -134,16 +134,22 @@ class TankTagTest(unittest.TestCase):
         m = apply_always_hashtags(PostMeta(yt_title=f"{tank} — 6 133 шкоди і неймовірний камбек у кінці бою на Прохорівці",
                                            tank=tank), self.CFG)
         self.assertLessEqual(len(m.yt_title), 100)
-        for t in ("#Object268Version4", "#mrantibiotik", "#mr_antibiotik"):
-            self.assertIn(t, m.yt_title)
-        dropped = [t for t in ("#wot", "#wotua", "#танки") if t not in m.yt_title.split()]
+        for t in ("#Object268Version4", "#mr_antibiotik", "#wotua", "#wot"):
+            self.assertIn(t, m.yt_title.split())
+        dropped = [t for t in ("#mrantibiotik", "#танки") if t not in m.yt_title.split()]
         for t in dropped:                                   # що не влізло в назву — в описі
             self.assertIn(t, m.hashtags)
 
     def test_highlight_description_has_tank_tag(self):
         from app.core.meta import PostMeta, highlight_description
         d = highlight_description(PostMeta(yt_title="Бій", tank="Victorious"), {**self.CFG, "highlights": {}}, "Хайлайт")
-        self.assertIn("#Victorious #mrantibiotik #mr_antibiotik", d)
+        self.assertIn("#Victorious #mr_antibiotik #wotua #wot", d)
+
+    def test_old_default_set_becomes_new(self):
+        from app.core.meta import PostMeta, required_tags
+        cfg = {"always_hashtags": {"first": ["#mrantibiotik", "#mr_antibiotik"]}}
+        self.assertEqual(required_tags(PostMeta(yt_title="x", tank="ІС-4"), cfg),
+                         ["#ІС4", "#mr_antibiotik", "#wotua", "#wot"])
 
     def test_tank_from_battle_json(self):
         import json as _j

@@ -66,7 +66,7 @@ DEFAULTS: dict = {
         "tags": ["#wot", "#wotua", "#mrantibiotik", "#танки"],
         # рішення користувача 22.12: у назві шортса завжди — хештег танка без пробілів (#Victorious) і ці хештеги
         "tank": True,
-        "first": ["#mrantibiotik", "#mr_antibiotik"],
+        "first": ["#mr_antibiotik", "#wotua", "#wot"],
         "in_title": True,
         "in_captions": True,
     },
