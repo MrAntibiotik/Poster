@@ -195,3 +195,22 @@ class TankTagTest(unittest.TestCase):
             self.assertIn("#Executor", out.yt_title)
             js.write_text(json.dumps({"youtube": {"title": "ІС-7 — 6 000 засвіту"}}, ensure_ascii=False), encoding="utf-8")
             self.assertEqual(load_meta(js).tank, "ІС-7")         # без даних — з назви
+
+
+class SubscriberCreditTest(unittest.TestCase):
+    def test_credit_in_description(self):
+        import json
+        import tempfile
+        from app.core.meta import load_meta
+        with tempfile.TemporaryDirectory() as t:
+            data = {"replay": {"player": "Tanker_UA", "vehicle": "Executor"},
+                    "youtube": {"title": "Executor — 9 257 шкоди", "description": "Executor, карта Химмельсдорф."},
+                    "instagram": {"caption": "Executor — 9 257 шкоди\n\n#wot"}}
+            js = Path(t) / "replay_sub_11-1_x.json"
+            js.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            m = load_meta(js)
+            self.assertEqual(m.yt_description, "🎮 Бій від підписника: Tanker_UA\nExecutor, карта Химмельсдорф.")
+            self.assertEqual(m.instagram_text, "Executor — 9 257 шкоди\n🎮 Бій від підписника: Tanker_UA\n\n#wot")
+            other = Path(t) / "replay_abc.json"                     # звичайний реплей — без підпису
+            other.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            self.assertNotIn("підписника", load_meta(other).yt_description)

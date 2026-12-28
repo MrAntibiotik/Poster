@@ -131,7 +131,7 @@ def load_meta(json_path: str | Path, title_override: str | None = None) -> PostM
             return f"{new}\n\n{tags}".strip()
         tt_text, ig_text, fb_text = retitle(tt_text), retitle(ig_text), retitle(fb_text)
 
-    return tank_hashtags(PostMeta(
+    return subscriber_credit(json_path, data, tank_hashtags(PostMeta(
         yt_title=(title_override or title).strip(),
         yt_description=desc,
         yt_tags=tags,
@@ -144,7 +144,7 @@ def load_meta(json_path: str | Path, title_override: str | None = None) -> PostM
         ai=bool(data.get("ai_generated")),
         kind="highlight" if str(data.get("kind") or "") == "highlight" else "short",
         tank=battle_tank(json_path) or _json_tank(data) or title_tank(title_override or title),
-    ))
+    )))
 
 
 def _json_tank(data: dict) -> str:
@@ -165,6 +165,27 @@ def title_tank(title: str) -> str:
     """Запасний варіант: танк з назви «Executor — 9 257 шкоди» → «Executor»; інша назва → ''."""
     m = TANK_TITLE_RE.match(title or "")
     return m.group(1).strip()[:40] if m and not m.group(1).strip().isdigit() else ""
+
+
+def subscriber_credit(json_path, data: dict, meta: PostMeta) -> PostMeta:
+    """Рішення користувача (28.12): шортс з реплею підписника (сайт; Різак кладе «replay_sub_….json») — в описі
+    «Бій від підписника: <нік>» (YouTube — перший рядок опису; Instagram / Facebook — після назви)."""
+    if not Path(str(json_path)).name.lower().startswith("replay_sub_"):
+        return meta
+    rp = data.get("replay") if isinstance(data.get("replay"), dict) else {}
+    nick = re.sub(r"\s+", " ", str(rp.get("player") or "")).strip()[:40]
+    line = f"🎮 Бій від підписника: {nick}" if nick else "🎮 Бій від підписника"
+    if "бій від підписника" in (meta.yt_description or "").lower():
+        return meta
+    meta.yt_description = f"{line}\n{meta.yt_description}".strip()
+
+    def cap(text: str) -> str:
+        if not text or "бій від підписника" in text.lower():
+            return text
+        head, sep, rest = text.partition("\n")
+        return f"{head}\n{line}{sep}{rest}" if sep else f"{head}\n{line}"
+    meta.instagram_text, meta.facebook_text = cap(meta.instagram_text), cap(meta.facebook_text)
+    return meta
 
 
 def tank_hashtags(meta: PostMeta) -> PostMeta:
