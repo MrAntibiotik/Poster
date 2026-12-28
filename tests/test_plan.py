@@ -112,3 +112,19 @@ class ItemLabelTest(unittest.TestCase):
             self.assertEqual(item_label(dict(it, title_override="ІС-7 — 6 000 засвіту")), "ІС-7 — 6 000 засвіту")
             self.assertEqual(item_label(dict(it, json=str(Path(t) / "nope.json"))), "2026-12-22 07-27_x")
             self.assertEqual(len(item_label(dict(it, title_override="Д" * 80), 30)), 30)
+
+
+class SubsFirstTest(FlowBase):
+    def test_subscriber_replays_go_first_and_skip_threshold(self):
+        self.cfg["min_battle_value"] = 5000
+        self.make_short("a_battle_01_dmg_6000")
+        self.make_short("b_battle_01_dmg_7000")
+        self.app.scheduler.scan(self.ts(11, "08:00"))
+        self.make_short("replay_sub_11-1_x_battle_01_dmg_3000")      # слабший за поріг, але від підписника
+        self.make_short("replay_sub_12-2_y_battle_01_dmg_8000")
+        self.app.scheduler.scan(self.ts(11, "08:01"))
+        names = [Path(it["mp4"]).stem for it in self.app.db.queue("short")]
+        self.assertEqual(names, ["replay_sub_11-1_x_battle_01_dmg_3000", "replay_sub_12-2_y_battle_01_dmg_8000",
+                                 "a_battle_01_dmg_6000", "b_battle_01_dmg_7000"])
+        first = self.app.scheduler.projection()[0][0]
+        self.assertTrue(Path(first["mp4"]).name.startswith("replay_sub_11-1"))

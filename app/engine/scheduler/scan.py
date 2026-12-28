@@ -21,6 +21,10 @@ from .common import (
 )
 
 
+def is_subscriber(mp4) -> bool:
+    """Шортс з реплею підписника з сайту: Різак кладе його як «replay_sub_<id>_….mp4»."""
+    return Path(str(mp4)).name.lower().startswith("replay_sub_")
+
 class ScanMixin:
     def scan(self, now: int | None = None) -> list[int]:
         """Додає нові ready/<Гра>/*.mp4 у кінець черги (FIFO).
@@ -48,6 +52,7 @@ class ScanMixin:
         self.prune_queue(ready)
         self.apply_battle_filter()
         self.retitle_queue()
+        self.subs_first()
         for it in self.db.items("status='queued'"):  # старі записи з «грою» на кшталт battle_02_dmg_5004
             if it["game"] and is_auto_folder(it["game"]):
                 self.db.update_item(it["id"], game=game_of(Path(it["mp4"]), ready))
@@ -130,6 +135,7 @@ class ScanMixin:
                 self.db.event(item_id, "queued", {"file": Path(path).name})
                 log.info("У чергу додано #%s: %s", item_id, path)
         if added:
+            self.subs_first()                   # нові реплеї підписників — одразу на початок, до оголошення часу
             if (self.cfg.get("telegram") or {}).get("queue_cards", True) and hasattr(self.app.bot, "queue_cards"):
                 today = set(self.app.bot.today_queue_ids())
                 cards = [i for i in added if i in today]  # картки з відео — лише на сьогодні
@@ -149,7 +155,9 @@ class ScanMixin:
 
     def weak_battle(self, mp4: str) -> str:
         """Шортс бою, слабшого за min_battle_value (шкода / засвіт з імені файлу від Різака), — причина; інакше "".
-        Відео без цифр у назві (не від Різака) не чіпаються."""
+        Відео без цифр у назві (не від Різака) і реплеї підписників (їх схвалено на сайті) не чіпаються."""
+        if is_subscriber(mp4):
+            return ""
         lim = self.min_battle()
         stat = battle_stat(Path(mp4).stem) if lim else None
         if stat and stat[1] < lim:
@@ -167,6 +175,20 @@ class ScanMixin:
         """Повернуті на погодження — на початок черги, у тому ж порядку (вони були раніше за нові)."""
         for i in reversed(ids):
             self.db.update_item(i, qpos=self.db.first_qpos())
+        if ids:
+            self.subs_first()
+
+    def subs_first(self) -> None:
+        """Рішення користувача (28.12): шортси з реплеїв підписників (сайт) — найперші в черзі шортсів, між собою
+        в порядку надходження."""
+        queue = self.db.queue("short")
+        subs = [it for it in queue if is_subscriber(it["mp4"])]
+        if not subs or [it["id"] for it in queue[:len(subs)]] == [it["id"] for it in subs]:
+            return
+        top = min(int(it["qpos"]) for it in queue)
+        for n, it in enumerate(subs):
+            self.db.update_item(it["id"], qpos=top - len(subs) + n)
+        log.info("Реплеї підписників — на початок черги: %s", ", ".join(f"#{it['id']}" for it in subs))
 
     def apply_battle_filter(self) -> None:
         """Межа «бій від N» (min_battle_value, основний канал):
