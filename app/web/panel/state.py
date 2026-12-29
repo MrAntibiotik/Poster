@@ -83,6 +83,7 @@ class StateMixin:
         settings["always_hashtags.first"] = " ".join(settings.get("always_hashtags.first") or [])
         settings["platforms.tiktok.hashtags"] = " ".join(settings.get("platforms.tiktok.hashtags") or [])
         settings["power.no_sleep_apps"] = ", ".join(settings["power.no_sleep_apps"] or [])
+        settings["power.game_apps"] = ", ".join(settings.get("power.game_apps") or [])
         settings["highlights.slots"] = ", ".join(settings["highlights.slots"] or [])
         secrets_ = {n: {"set": bool(v), "value": v if n in PUBLIC_IDS else mask(v), "label": SECRET_LABELS.get(n, n)}
                     for n, v in cfg["secrets"].items()}

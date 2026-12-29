@@ -30,6 +30,14 @@ class BaseMixin:
         now = now or now_ts()
         if hasattr(self.app, "reload_config"):
             self.app.reload_config()  # зміни з панелі — без перезапуску
+        if self.update_gaming(now):
+            # рішення користувача 29.12: поки йде гра — ні сканування (ffprobe/ffmpeg), ні сповіщень із відео,
+            # ні публікацій, ні Instagram/TikTok у фоні, ні статистики, ні оновлень; лише бот відповідає
+            try:
+                self.app.bot.purge_expired()
+            except Exception as e:  # noqa: BLE001
+                log.debug("purge: %s", e)
+            return
         if now - self._last_scan >= int(self.cfg["scan_interval_seconds"]):
             self._last_scan = now
             self.scan(now)

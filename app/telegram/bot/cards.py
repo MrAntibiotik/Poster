@@ -137,6 +137,8 @@ class CardsMixin:
                 if self.db.get(f"held:{item['id']}"):
                     return ("⏸ <b>На паузі</b> — інші шортси публікуються далі; «▶️ Продовжити», щоб поставити в чергу"
                             + self._results(item, publishing=True))
+                if self.db.get("gaming") == "1":
+                    return ("🎮 <b>Йде гра — пауза</b>, продовжу сам після гри" + self._results(item, publishing=True))
                 if self.db.get("stopped") == "1":
                     return ("⛔ <b>Публікацію зупинено</b> — решта платформ після «✅ Відновити публікації»"
                             + self._results(item, publishing=True))
@@ -243,7 +245,7 @@ class CardsMixin:
                 continue
             if not r:
                 if publishing and p in targets:
-                    lines.append(f"{icon} {NAMES[p]} — " + ("⏸" if self.db.get("stopped") == "1" else "⏳"))
+                    lines.append(f"{icon} {NAMES[p]} — " + ("⏸" if self.db.get("stopped") == "1" or self.db.get("gaming") == "1" else "⏳"))
                 continue
             if r.get("status") == "manual":
                 lines.append(f"{icon} {NAMES[p]} — 📱 надіслано вам у чат: опублікуйте з телефона й натисніть «✅»")

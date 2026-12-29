@@ -45,6 +45,11 @@ class Publisher:
         self.sync = False  # для тестів: публікувати в поточному потоці
         self.sleep = time.sleep
 
+    def halted(self) -> bool:
+        """«⛔ Стоп публікацій» або йде гра (рішення користувача 29.12: під час гри — нічого не вантажимо)."""
+        db = self.app.db
+        return db.get("stopped") == "1" or db.get("gaming") == "1"
+
     def is_active(self, item_id: int) -> bool:
         with self._lock:
             return item_id in self.active
@@ -80,6 +85,13 @@ class Publisher:
                                   "щоб продовжити.")
             return
         self.app.db.set(f"stop_told:{item_id}", None)
+        if self.app.db.get("gaming") == "1":   # гра — опублікую після неї (resume_publishing)
+            log.info("#%s: іде гра — опублікую, щойно її закриють", item_id)
+            if not self.app.db.get(f"held:{item_id}"):
+                self.app.db.update_item(item_id, status="publishing")
+                if hasattr(self.app.bot, "refresh"):
+                    self.app.bot.refresh(item_id)
+            return
         if self.app.db.get(f"held:{item_id}"):
             log.info("#%s на паузі — не публікую, доки не натиснуть «▶️ Продовжити»", item_id)
             return
@@ -120,7 +132,7 @@ class Publisher:
                 if not self.waiting:
                     self._worker = None if not self.sync else self._worker
                     return
-                if self.app.db.get("stopped") == "1":   # «⛔ Стоп»: решта черги чекає «✅ Відновити»
+                if self.halted():   # «⛔ Стоп» / гра: решта черги чекає «✅ Відновити» / кінця гри
                     for i in self.waiting:
                         self.active.discard(i)
                     left, self.waiting = list(self.waiting), []
@@ -178,7 +190,7 @@ class Publisher:
         for key in targets:
             if results.get(key, {}).get("status") in DONE:
                 continue  # уже опубліковано / надіслано вам для ручної публікації (відновлення після збою/перезапуску)
-            if db.get("stopped") == "1":  # «⛔ Стоп» під час публікації: решту платформ — після відновлення
+            if self.halted():  # «⛔ Стоп» / гра під час публікації: решту платформ — після відновлення
                 log.info("#%s: публікації зупинено — %s та далі після «Відновити»", item_id, key)
                 app.bot.refresh(item_id)
                 return
@@ -306,7 +318,7 @@ class Publisher:
         last = None
         try:
             plat.current_item = item["id"]       # для журналу контейнерів Instagram
-            plat.should_stop = lambda _i=item["id"]: app.db.get("stopped") == "1" or bool(app.db.get(f"held:{_i}"))
+            plat.should_stop = lambda _i=item["id"]: self.halted() or bool(app.db.get(f"held:{_i}"))
             plat.report = lambda phase, _i=item["id"]: self._report(_i, phase)
             plat.warn = lambda text, _i=item["id"]: self._warn(_i, text)
             plat.load_upload = lambda _k=f"upload:{key}:{item['id']}": _json_or_none(app.db.get(_k))
@@ -318,7 +330,7 @@ class Publisher:
         app.db.set(f"pubwarn:{item['id']}", None)    # збої попередньої публікації — неактуальні
         self._report(item["id"], "завантажую")
         if key == "instagram" and hasattr(plat, "upload_only") and not app.cfg.get("dry_run"):
-            if app.db.get("stopped") == "1" or app.db.get(f"held:{item['id']}"):
+            if self.halted() or app.db.get(f"held:{item['id']}"):
                 return None
             try:
                 item = self._ensure_file(item)
@@ -333,7 +345,7 @@ class Publisher:
                 return {"status": "error", "attempts": 0, "retry_at": blk, "yt_limit": True,
                         "error": f"YouTube: вичерпано денний ліміт завантажень — чекаю скидання ({at})"}
         for i in range(1, attempts + 1):
-            if app.db.get("stopped") == "1" or app.db.get(f"held:{item['id']}"):
+            if self.halted() or app.db.get(f"held:{item['id']}"):
                 return None
             try:
                 if app.cfg.get("dry_run"):
@@ -458,7 +470,7 @@ class Publisher:
         app = self.app
         if "tiktok" not in app.platforms or not self._tt_cfg().get("backfill", True) or app.cfg.get("dry_run"):
             return
-        if app.db.get("stopped") == "1":
+        if self.halted():
             return
         auth = int(app.db.get("tt_fill_auth") or 0)
         if auth:   # токен TikTok не працював — чекаємо нової авторизації (новий файл токена)
@@ -729,7 +741,7 @@ class Publisher:
         app, db = self.app, self.app.db
         now = now or now_ts()
         plat = app.platforms.get("instagram")
-        if not plat or not hasattr(plat, "finish_container") or db.get("stopped") == "1" or app.cfg.get("dry_run"):
+        if not plat or not hasattr(plat, "finish_container") or self.halted() or app.cfg.get("dry_run"):
             return
         limit = 60 * int(self._ig_cfg().get("block_max_min", 60))
         for it in db.items(IG_PENDING_SQL, order="id"):
@@ -744,7 +756,7 @@ class Publisher:
                 continue
             if self._ig_check(it, r, plat, now) == "limit":
                 return
-        if db.get("stopped") == "1":
+        if self.halted():
             return
         for it in db.items(IG_PENDING_SQL, order="id"):   # інший спосіб / повторне завантаження, коли настав час
             r = (it["results"] or {}).get("instagram") or {}

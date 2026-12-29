@@ -37,6 +37,34 @@ class PowerMixin:
         found = sorted(apps & pw.running_processes())
         return f"🎮 запущено {', '.join(found)}" if found else None
 
+    def game_running(self) -> str | None:
+        """Назва запущеної гри (з power.game_apps), якщо пауза під час гри ввімкнена; інакше None."""
+        power = self.cfg.get("power") or {}
+        if not power.get("pause_while_gaming", True):
+            return None
+        from app.system import power as pw
+        apps = {a.lower(): a for a in power.get("game_apps") or []}
+        found = sorted(set(apps) & pw.running_processes())
+        return apps[found[0]] if found else None
+
+    def update_gaming(self, now: int) -> bool:
+        """Позначка «gaming» у базі: її бачить потік публікацій (зупиняє завантаження, як «⛔ Стоп») — True, поки гра."""
+        game = self.game_running()
+        was = self.db.get("gaming") == "1"
+        if game and not was:
+            self.db.set("gaming", "1")
+            self.db.set("gaming_since", now)
+            log.info("Запущено %s — Poster на паузі: нічого не завантажую й не публікую до кінця гри", game)
+            self.app.bot.send("🎮 Йде гра — Poster на паузі: нічого не завантажую, не публікую й не запускаю ffmpeg. "
+                              "Продовжу сам, щойно гру закриєте (завантаження — з того ж місця).", keep="gaming")
+        elif not game and was:
+            self.db.set("gaming", None)
+            mins = max(0, (now - int(float(self.db.get("gaming_since") or now))) // 60)
+            log.info("Гру закрито (пауза %s хв) — продовжую роботу", mins)
+            if hasattr(self.app.bot, "resolve"):
+                self.app.bot.resolve("gaming")
+        return bool(game)
+
     def busy_reason(self, now: int) -> str | None:
         """Чому ПК не можна приспати (None — можна)."""
         power = self.cfg.get("power") or {}

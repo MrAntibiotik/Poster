@@ -58,6 +58,7 @@ FIELDS = {
     "footer.text": "str", "footer.in_description": "bool", "footer.in_captions": "bool", "auto_meta.default_title": "str",
     "on_missed_approval": "missed", "updates.auto": "bool", "updates.check_minutes": "int", "power.sleep_between_slots": "bool",
     "power.wake_before_minutes": "int", "power.quiet_minutes": "int", "power.hold_during_stream": "bool",
+    "power.pause_while_gaming": "bool", "power.game_apps": "applist",
     "power.no_sleep_apps": "applist",
     "highlights.enabled": "bool", "highlights.folder": "str", "highlights.slots": "hlslots",
     "highlights.privacy": "privacy_opt", "highlights.description": "str", "highlights.battle_line": "bool",

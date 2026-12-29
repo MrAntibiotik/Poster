@@ -39,6 +39,10 @@ DEFAULTS: dict = {
     "power": {"sleep_between_slots": False, "wake_before_minutes": 5,
               "quiet_minutes": 5,           # не засинати, поки минуло менше N хв від вашої дії в боті / публікації
               "hold_during_stream": False,  # під час стріму публікацію відкласти до його завершення
+              # Рішення користувача 29.12: поки йде гра — Poster нічого не завантажує й не публікує (ні ffmpeg, ні
+              # інтернету); завантаження на паузі, після гри продовжується з того ж місця
+              "pause_while_gaming": True,
+              "game_apps": ["WorldOfTanks.exe"],
               # Поки запущена будь-яка з цих програм — ПК не засне (стрім, гра)
               "no_sleep_apps": ["obs64.exe", "obs32.exe", "obs.exe", "Streamlabs OBS.exe", "Streamlabs Desktop.exe",
                                 "XSplit.Core.exe", "Twitch Studio.exe", "PRISMLiveStudio.exe", "vMix64.exe",
