@@ -242,6 +242,10 @@ class YouTube(Platform):
     # 8 МБ для хайлайта на 3,5 ГБ — понад 400 запитів; 64 МБ — ~55. Шортс (до ~60 МБ) іде одним шматком.
     CHUNK_MB = 64
     HIGHLIGHT_CHUNK_MB = 500    # рішення користувача 22.12: хайлайти — шматками по 500 МБ (3,5 ГБ ≈ 7 запитів)
+    # 30.12: шматок — не довше ~15 с (розмір підбирається за швидкістю), щоб «⏸»/гра зупиняли завантаження
+    # за секунди, а не за хвилини; 64/500 МБ — верхня межа
+    CHUNK_TARGET_S = 15
+    CHUNK_MIN_MB = 8
     RESUME_TRIES = 8            # обривів підряд в одній спробі, далі — помилка (наступна спроба продовжить)
 
     def _remember(self, req, sig: dict) -> None:
@@ -306,6 +310,8 @@ class YouTube(Platform):
         size_mb = size / 2**20
         sig = {"file": os.path.basename(video_path), "size": size}
         chunk_mb = self.HIGHLIGHT_CHUNK_MB if highlight else self.CHUNK_MB
+        step = 256 * 1024
+        cur_chunk = min(chunk_mb, 16) * 2**20      # перший шматок — помірний, далі — за виміряною швидкістю
         try:
             yt = self._api()
 
@@ -313,8 +319,7 @@ class YouTube(Platform):
                 nonlocal media
                 if media is not None and getattr(media, "_fd", None):
                     media._fd.close()
-                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=chunk_mb * 1024 * 1024,
-                                        resumable=True)
+                media = MediaFileUpload(video_path, mimetype="video/mp4", chunksize=cur_chunk, resumable=True)
                 r = yt.videos().insert(part="snippet,status", body=body, media_body=media,
                                        notifySubscribers=bool(self.pcfg.get("notify_subscribers", True)))
                 if resume:   # продовжуємо ТОЙ САМИЙ запис на YouTube — без нового «Обробка незабаром розпочнеться»
@@ -334,8 +339,15 @@ class YouTube(Platform):
             while resp is None:
                 if self.should_stop():   # «⏸ Пауза» / «⛔ Стоп» — після «Продовжити» завантаження піде далі з того ж місця
                     raise Stopped("зупинено під час завантаження на YouTube")
+                t_chunk = time.time()
                 try:
                     status, resp = req.next_chunk(num_retries=5)
+                    took = time.time() - t_chunk
+                    if took > 0.5 and getattr(media, "_chunksize", 0):
+                        want = media._chunksize / took * self.CHUNK_TARGET_S
+                        want = max(self.CHUNK_MIN_MB * 2**20, min(chunk_mb * 2**20, want))
+                        cur_chunk = max(step, int(want) // step * step)
+                        media._chunksize = cur_chunk
                 except HttpError as e:
                     code = getattr(getattr(e, "resp", None), "status", 0)
                     if resumed and 400 <= code < 500 and code not in (401, 429):

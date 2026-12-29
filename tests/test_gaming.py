@@ -17,7 +17,7 @@ class GamingPauseTest(FlowBase):
     def setUp(self):
         super().setUp()
         self.procs = set()
-        power.running_processes = lambda: self.procs
+        power.running_processes = lambda *a: self.procs
         self.sch = self.app.scheduler
 
     def tearDown(self):

@@ -96,7 +96,34 @@ class YtResumeTest(unittest.TestCase):
         self.api([(None, {"id": "V"})], [(None, {"id": "V"})])
         self.yt.publish("x.mp4", PostMeta(yt_title="T", yt_description="D", kind="highlight"))
         self.publish()
-        self.assertEqual(sizes, [500 * 2**20, 64 * 2**20])
+        self.assertEqual(sizes, [16 * 2**20, 16 * 2**20])   # перший шматок помірний, далі — за швидкістю
+
+    def test_chunk_adapts_to_speed_and_caps(self):
+        """Шматок — на ~15 с за виміряною швидкістю, але не більше 500 МБ (хайлайт) і не менше 8 МБ."""
+        media = SimpleNamespace(_fd=None, _chunksize=0)
+
+        def mk(*a, **k):
+            media._chunksize = k["chunksize"]
+            return media
+        self.gh.MediaFileUpload = mk
+        seen = []
+        clock = iter([0, 1, 1, 2, 2, 40, 40, 41])   # перший шматок 16 МБ за 1 с
+
+        def chunk(**k):
+            seen.append(media._chunksize)
+            return (SimpleNamespace(progress=lambda: 0.5), None) if len(seen) < 3 else (None, {"id": "V"})
+        import app.platforms.youtube as ytm
+        real_time = ytm.time.time
+        ytm.time.time = lambda: next(clock, 100)
+        try:
+            req = SimpleNamespace(next_chunk=chunk, resumable_uri="U", _in_error_state=False)
+            self.yt._api = lambda: SimpleNamespace(videos=lambda: SimpleNamespace(insert=lambda **k: req))
+            self.yt.publish("x.mp4", PostMeta(yt_title="T", yt_description="D", kind="highlight"))
+        finally:
+            ytm.time.time = real_time
+        self.assertEqual(seen[0], 16 * 2**20)
+        self.assertEqual(seen[1], 240 * 2**20)               # 16 МБ/с × 15 с
+        self.assertTrue(all(8 * 2**20 <= x <= 500 * 2**20 for x in seen))
 
     def test_resumed_into_deleted_video_starts_over(self):
         """Продовжене завантаження дійшло, але запис видалили в Studio — не «опубліковано», а заново."""

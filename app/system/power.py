@@ -34,13 +34,13 @@ def idle_seconds() -> float:
 _proc_cache: tuple[float, set[str]] = (0.0, set())
 
 
-def running_processes() -> set[str]:
-    """Імена запущених програм (у нижньому регістрі), кеш 60 с."""
+def running_processes(max_age: float = 60) -> set[str]:
+    """Імена запущених програм (у нижньому регістрі), кеш max_age с."""
     import time
     global _proc_cache
     if not WIN:
         return set()
-    if time.time() - _proc_cache[0] < 60:
+    if time.time() - _proc_cache[0] < max_age:
         return _proc_cache[1]
     try:
         r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",

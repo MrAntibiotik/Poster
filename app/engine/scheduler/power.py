@@ -37,19 +37,19 @@ class PowerMixin:
         found = sorted(apps & pw.running_processes())
         return f"🎮 запущено {', '.join(found)}" if found else None
 
-    def game_running(self) -> str | None:
+    def game_running(self, max_age: float = 60) -> str | None:
         """Назва запущеної гри (з power.game_apps), якщо пауза під час гри ввімкнена; інакше None."""
         power = self.cfg.get("power") or {}
         if not power.get("pause_while_gaming", True):
             return None
         from app.system import power as pw
         apps = {a.lower(): a for a in power.get("game_apps") or []}
-        found = sorted(set(apps) & pw.running_processes())
+        found = sorted(set(apps) & pw.running_processes(max_age))
         return apps[found[0]] if found else None
 
     def update_gaming(self, now: int) -> bool:
         """Позначка «gaming» у базі: її бачить потік публікацій (зупиняє завантаження, як «⛔ Стоп») — True, поки гра."""
-        game = self.game_running()
+        game = self.game_running(15)
         was = self.db.get("gaming") == "1"
         if game and not was:
             self.db.set("gaming", "1")

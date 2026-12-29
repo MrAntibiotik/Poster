@@ -48,7 +48,17 @@ class Publisher:
     def halted(self) -> bool:
         """«⛔ Стоп публікацій» або йде гра (рішення користувача 29.12: під час гри — нічого не вантажимо)."""
         db = self.app.db
-        return db.get("stopped") == "1" or db.get("gaming") == "1"
+        if db.get("stopped") == "1" or db.get("gaming") == "1":
+            return True
+        sch = getattr(self.app, "scheduler", None)   # гру щойно запустили — не чекаємо такту планувальника (1 хв)
+        if self.running is not None and sch is not None and hasattr(sch, "game_running"):
+            try:
+                if sch.game_running(10):
+                    db.set("gaming", "1")
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+        return False
 
     def is_active(self, item_id: int) -> bool:
         with self._lock:
