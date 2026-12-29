@@ -46,7 +46,7 @@ DEFAULTS: dict = {
     "max_skips": 3,
     # Шортси боїв, слабших за N (шкода або засвіт з імені файлу від Різака), не стають у чергу й не йдуть на
     # погодження (status hidden). Лише основний канал; 0 — без межі. Рішення користувача 21.12: 5000
-    "min_battle_value": 5000,
+    "min_battle_value": 5500,
     # Хайлайти (довгі горизонтальні відео від shorts-autocut): окрема черга і свій час публікації,
     # лише YouTube як звичайне відео (не Shorts). folder "" — Робочий стіл\Хайлайти
     "highlights": {
@@ -222,7 +222,9 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     if user.get("channel") and "highlights" not in user:
         cfg["highlights"]["enabled"] = False  # хайлайти — лише основний канал (додаткові канали їх не беруть)
     if user.get("channel") and "min_battle_value" not in user:
-        cfg["min_battle_value"] = 0  # межа «бій від 5000» — лише основний канал
+        cfg["min_battle_value"] = 0  # межа «бій від 5500» — лише основний канал
+    elif not user.get("channel") and user.get("min_battle_value") == 5000:
+        cfg["min_battle_value"] = 5500  # рішення користувача 29.12: поріг 5000 → 5500 (старе збережене значення)
     cfg["config_path"] = str(path)
     cfg["root"] = str(root)
     cfg["env_path"] = str(root / ".env")

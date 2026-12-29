@@ -77,7 +77,14 @@ class BattleFilterTest(FlowBase):
         raw["channel"] = {"key": "en", "name": "EN"}
         p.write_text(json.dumps(raw), encoding="utf-8")
         self.assertEqual(load_config(p)["min_battle_value"], 0)
-        self.assertEqual(self.cfg["min_battle_value"], 5000)
+        self.assertEqual(self.cfg["min_battle_value"], 5500)
+        raw.pop("channel")
+        raw["min_battle_value"] = 5000                          # старе збережене 5000 → 5500 (рішення 29.12)
+        p.write_text(json.dumps(raw), encoding="utf-8")
+        self.assertEqual(load_config(p)["min_battle_value"], 5500)
+        raw["min_battle_value"] = 6000
+        p.write_text(json.dumps(raw), encoding="utf-8")
+        self.assertEqual(load_config(p)["min_battle_value"], 6000)
 
 
 if __name__ == "__main__":
