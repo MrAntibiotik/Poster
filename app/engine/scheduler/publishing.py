@@ -197,22 +197,23 @@ class PublishingMixin:
             log.info("#%s підтверджено, час %s минув — публікую зараз", item["id"], fmt_slot(self.cfg, item["slot_at"]))
             self.app.publisher.start(item["id"])
 
-    # ------------------------------------------------------------------ разова публікація (22.12)
-    # Перша (21.12, ключ burst_2112) вже відпрацювала. Друга — за командою 22.12: усі підтверджені відео, що є
-    # на момент старту (і ті, чий час ще не настав), по одному з паузою 5 хв. Новопідтверджені після старту — як завжди.
-    BURST = "burst_2212"
-    BURST_OLD = "burst_2112"
-    BURST_LIST = "burst_2212_list"
-    BURST_TRIED = "burst_2212_tried"
-    BURST_GAP_S = 5 * 60          # пауза між відео
-    BURST_FROM = "2026-12-22T00:00:00+02:00"       # команда дана 22.12 — раніше (напр. у тестах) не запускається
-    BURST_DEADLINE = "2026-12-24T00:00:00+02:00"   # не почалась до цього часу — не запускається зовсім
+    # ------------------------------------------------------------------ разова публікація (31.12)
+    # Попередні (21.12 — burst_2112, 22.12 — burst_2212) відпрацювали. Третя — за командою 31.12: УСІ відео в черзі
+    # на момент старту (підтверджені, ті, що чекають підтвердження, і ще не надіслані), спершу шортси, потім
+    # хайлайти, по одному з паузою 7 хв. Нові відео після старту — як завжди.
+    BURST = "burst_3112"
+    BURST_OLD = "burst_2212"
+    BURST_LIST = "burst_3112_list"
+    BURST_TRIED = "burst_3112_tried"
+    BURST_GAP_S = 7 * 60          # пауза між відео
+    BURST_FROM = "2026-12-31T00:00:00+02:00"       # команда дана 31.12 — раніше (напр. у тестах) не запускається
+    BURST_DEADLINE = "2027-01-03T00:00:00+02:00"   # не почалась до цього часу — не запускається зовсім
 
     def _burst_ids(self, key: str) -> list[str]:
         return [x for x in (self.db.get(key) or "").split(",") if x]
 
     def burst_items(self) -> list[dict]:
-        """Що ще публікуємо: підтверджені відео зі списку на момент старту (шортси, потім хайлайти)."""
+        """Що ще публікуємо: відео зі списку на момент старту (шортси, потім хайлайти), ще не опубліковані."""
         tried = set(self._burst_ids(self.BURST_TRIED))
         out = []
         for x in self._burst_ids(self.BURST_LIST):
@@ -222,8 +223,8 @@ class PublishingMixin:
         return out
 
     def start_burst(self, now: int) -> None:
-        """ОДИН РАЗ (рішення користувача 22.12): випустити все підтверджене, що вже є, — по одному, з паузою 5 хв.
-        Запускається один раз після оновлення (лише основний канал)."""
+        """ОДИН РАЗ (рішення користувача 31.12): випустити ВСЕ, що є в черзі (і непідтверджене), — по одному,
+        з паузою 7 хв, спершу шортси. Запускається один раз після оновлення (лише основний канал)."""
         from datetime import datetime
         if self.db.get(self.BURST) or self.cfg.get("channel"):
             return
@@ -234,15 +235,26 @@ class PublishingMixin:
             return
         if self.db.get(self.BURST_OLD) == "on":
             self.db.set(self.BURST_OLD, "done")          # перша разова — далі її продовжує ця
-        items = [i for i in self.db.items("status='approved'", order="slot_at IS NULL, slot_at, qpos")]
+        items = [i for i in self.db.items("status IN ('approved','notified','queued')",
+                                          order="slot_at IS NULL, slot_at, qpos, id")
+                 if not self.db.get(f"held:{i['id']}")]
         items.sort(key=lambda i: i.get("kind") == "highlight")   # спершу шортси, потім хайлайти
+        for i in items:   # рішення користувача: «усі в черзі» — непідтверджені теж; далі звичайний шлях підтверджених
+            if i["status"] != "approved":
+                self.db.update_item(i["id"], status="approved")
+                self.db.event(i["id"], "approved", {"by": "burst_3112"})
+                if hasattr(self.app.bot, "refresh"):
+                    try:
+                        self.app.bot.refresh(i["id"])
+                    except Exception:  # noqa: BLE001
+                        pass
         self.db.set(self.BURST_LIST, ",".join(str(i["id"]) for i in items))
         self.db.set(self.BURST, "on")
         n_s = sum(1 for i in items if i.get("kind") != "highlight")
-        log.info("Разова публікація: шортсів %s, хайлайтів %s — по одному, пауза 5 хв", n_s, len(items) - n_s)
+        log.info("Разова публікація: шортсів %s, хайлайтів %s — по одному, пауза 7 хв", n_s, len(items) - n_s)
         if hasattr(self.app.bot, "send"):
-            self.app.bot.send(f"🚀 Разова публікація всього підтвердженого: шортсів — {n_s}, хайлайтів — "
-                              f"{len(items) - n_s}. Публікую по одному, пауза 5 хв між відео.")
+            self.app.bot.send(f"🚀 Разова публікація всього з черги: шортсів — {n_s}, хайлайтів — "
+                              f"{len(items) - n_s}. Публікую по одному (спершу шортси), пауза 7 хв між відео.")
 
     def burst_status(self, now: int) -> str:
         """Рядок для «🕐 Статус»: як іде разова публікація (порожньо — її не було)."""
@@ -254,7 +266,7 @@ class PublishingMixin:
         if st == "done":
             return f"🚀 Разова публікація завершена: випущено {posted} з {len(tried)}."
         if st == "expired":
-            return "🚀 Разова публікація не запускалась (оновлення прийшло після 24.12 00:00)."
+            return "🚀 Разова публікація не запускалась (оновлення прийшло після 03.01 00:00)."
         left = len(self.burst_items())
         why = ""
         if self.db.get("stopped") == "1":
@@ -286,13 +298,13 @@ class PublishingMixin:
             self.db.set("burst_next", now + self.BURST_GAP_S)
             return
         if pub.active or now < int(float(self.db.get("burst_next") or 0)):
-            return                                      # іде інша публікація або пауза 5 хв
+            return                                      # іде інша публікація або пауза 7 хв
         items = self.burst_items()
         if not items:
             self.db.set(self.BURST, "done")
             log.info("Разова публікація завершена")
             if hasattr(self.app.bot, "send"):
-                self.app.bot.send("✅ Разова публікація завершена — усе підтверджене випущено.")
+                self.app.bot.send("✅ Разова публікація завершена — усе з черги випущено.")
             return
         item = items[0]
         if item["slot_at"]:

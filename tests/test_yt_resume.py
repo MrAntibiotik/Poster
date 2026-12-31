@@ -157,7 +157,7 @@ class YtRestartOnceTest(FlowBase):
 
     def test_restart_items_not_on_youtube(self):
         db, sch = self.app.db, self.app.scheduler
-        db.set("burst_2212", "wait")
+        db.set("burst_3112", "wait")
         self.app.cfg["min_battle_value"] = 0
         for n in ("rec_battle_01_dmg_7000", "rec_battle_02_dmg_8000", "rec_battle_03_dmg_9000",
                   "rec_battle_04_dmg_9100"):
